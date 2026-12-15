@@ -1,6 +1,6 @@
 const express = require('express');
 const cors = require('cors');
-if (require.main === module) require('dotenv').config();
+if (require.main === module) require('dotenv').config({ path: ['.env.local', '.env'] });
 
 const app = express();
 app.disable('x-powered-by');
