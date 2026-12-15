@@ -1,0 +1,13 @@
+.env
+.env.*
+node_modules
+*.sqlite
+*.sqlite-*
+*.db
+*.pem
+*.key
+test*.js
+tests
+poll_yahoo.js
+scripts
+fix_portfolios.js

@@ -1,0 +1,9 @@
+# Local runtime and generated files
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+node_modules/
+dist/
+__pycache__/
