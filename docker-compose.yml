@@ -13,7 +13,11 @@ services:
       ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-}
       ML_TRAINER_USER_IDS: ${ML_TRAINER_USER_IDS:-}
     volumes:
-      - ./backend/database.sqlite:/app/backend/database.sqlite
+      - type: bind
+        source: ./backend/database.sqlite
+        target: /app/backend/database.sqlite
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
       interval: 30s
