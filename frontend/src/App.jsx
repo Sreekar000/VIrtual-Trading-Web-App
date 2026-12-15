@@ -15,8 +15,10 @@ import Positions from './pages/Positions';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 
+const Intelligence = React.lazy(() => import('./pages/Intelligence'));
+
 const PrivateRoute = ({ children }) => {
-    const { user, loading } = useAuth();
+    const { user, loading, sessionError, restore } = useAuth();
     if (loading) return (
         <div className="flex h-screen items-center justify-center bg-background">
             <div className="flex flex-col items-center gap-4">
@@ -25,6 +27,10 @@ const PrivateRoute = ({ children }) => {
             </div>
         </div>
     );
+    if (sessionError) return <div role="alert" className="space-y-3 rounded-xl border border-border p-4">
+        <p>{sessionError}</p>
+        <button className="rounded border border-border px-3 py-2" type="button" onClick={restore}>Retry session check</button>
+    </div>;
     return user ? children : <Navigate to="/login" />;
 };
 
@@ -39,6 +45,7 @@ const AppContent = () => {
                     <Route path="/" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
                     <Route path="/positions" element={<PrivateRoute><Positions /></PrivateRoute>} />
                     <Route path="/stocks" element={<PrivateRoute><Stocks /></PrivateRoute>} />
+                    <Route path="/intelligence" element={<PrivateRoute><React.Suspense fallback={<p role="status">Loading Stock Intelligence…</p>}><Intelligence /></React.Suspense></PrivateRoute>} />
                     <Route path="/history" element={<PrivateRoute><History /></PrivateRoute>} />
                     <Route path="/leaderboard" element={<PrivateRoute><Leaderboard /></PrivateRoute>} />
                 </Routes>
@@ -47,24 +54,21 @@ const AppContent = () => {
     );
 };
 
-function App() {
+function UserScope() {
+    const { user } = useAuth();
     return (
-        <ThemeProvider>
-            <AuthProvider>
-                <MarketDataProvider>
-                    <WatchlistProvider>
-                        <PortfolioProvider>
-                            <TradeProvider>
-                                <Router>
-                                    <AppContent />
-                                </Router>
-                            </TradeProvider>
-                        </PortfolioProvider>
-                    </WatchlistProvider>
-                </MarketDataProvider>
-            </AuthProvider>
-        </ThemeProvider>
+        <MarketDataProvider key={user?.id ?? 'signed-out'}>
+            <WatchlistProvider>
+                <PortfolioProvider>
+                    <TradeProvider><AppContent /></TradeProvider>
+                </PortfolioProvider>
+            </WatchlistProvider>
+        </MarketDataProvider>
     );
+}
+
+function App() {
+    return <ThemeProvider><AuthProvider><Router><UserScope /></Router></AuthProvider></ThemeProvider>;
 }
 
 export default App;

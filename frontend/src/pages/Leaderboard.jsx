@@ -6,6 +6,7 @@ import API_BASE_URL from '../config';
 const Leaderboard = () => {
     const [leaders, setLeaders] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
 
     useEffect(() => {
         fetchLeaders();
@@ -17,7 +18,7 @@ const Leaderboard = () => {
             setLeaders(res.data);
             setLoading(false);
         } catch (err) {
-            console.error(err);
+            setError(err.response?.data?.message || 'Leaderboard data is unavailable.');
             setLoading(false);
         }
     };
@@ -38,7 +39,7 @@ const Leaderboard = () => {
             <header className="text-center space-y-2">
                 <Trophy className="mx-auto text-primary" size={64} />
                 <h1 className="text-4xl font-black">Top Traders</h1>
-                <p className="text-foreground/60 font-medium">Ranked by total returns and current balance</p>
+                <p className="text-foreground/60 font-medium">Ranked by cash plus the recorded cost basis of open positions</p>
             </header>
 
             <div className="bg-card rounded-3xl border border-border shadow-xl overflow-hidden mt-12">
@@ -51,11 +52,11 @@ const Leaderboard = () => {
                 </div>
 
                 <div className="divide-y divide-border">
-                    {leaders.length === 0 ? (
+                    {error ? <p role="alert" className="p-8 text-center">{error}</p> : leaders.length === 0 ? (
                         <p className="p-12 text-center text-foreground/40">No traders yet. Be the first!</p>
                     ) : (
                         leaders.map((leader, index) => (
-                            <div key={leader._id} className={`p-6 flex items-center justify-between hover:bg-background transition-all ${index === 0 ? 'bg-primary/5' : ''}`}>
+                            <div key={leader.id} className={`p-6 flex items-center justify-between hover:bg-background transition-all ${index === 0 ? 'bg-primary/5' : ''}`}>
                                 <div className="flex items-center space-x-8">
                                     <div className="w-8 flex justify-center">
                                         {getRankIcon(index)}

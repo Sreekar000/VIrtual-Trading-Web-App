@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { useAuth } from './AuthContext';
 import { useMarketData } from './MarketDataContext';
@@ -10,25 +10,28 @@ export const useWatchlist = () => useContext(WatchlistContext);
 
 export const WatchlistProvider = ({ children }) => {
     const { user } = useAuth();
+    const userId = user?.id;
     const { prices, subscribe, unsubscribe } = useMarketData();
     const [watchlists, setWatchlists] = useState([]);
     const [activeWatchlistId, setActiveWatchlistId] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
 
-    const fetchWatchlists = useCallback(async () => {
-        if (!user) return;
+    const fetchWatchlists = useCallback(async signal => {
+        if (!userId) return;
+        setError('');
         try {
-            const res = await axios.get(`${API_BASE_URL}/watchlists`);
-            setWatchlists(res.data);
-            if (!activeWatchlistId && res.data.length > 0) {
-                setActiveWatchlistId(res.data[0].id);
+            const res = await axios.get(`${API_BASE_URL}/watchlists`, { signal, timeout: 8000 });
+            if (!signal?.aborted) {
+                setWatchlists(res.data);
+                setActiveWatchlistId(current => res.data.some(item => item.id === current) ? current : res.data[0]?.id ?? null);
             }
         } catch (err) {
-            console.error('Watchlist fetch error:', err);
+            if (!signal?.aborted) setError(err.response?.data?.message || 'Watchlists are unavailable.');
         } finally {
-            setLoading(false);
+            if (!signal?.aborted) setLoading(false);
         }
-    }, [user, activeWatchlistId]);
+    }, [userId]);
 
     // Handle price subscriptions for active watchlist
     useEffect(() => {
@@ -49,6 +52,7 @@ export const WatchlistProvider = ({ children }) => {
             setWatchlists(prev => [...prev, res.data]);
             return res.data;
         } catch (err) {
+            setError(err.response?.data?.message || 'The watchlist could not be created.');
             return null;
         }
     };
@@ -57,7 +61,7 @@ export const WatchlistProvider = ({ children }) => {
         try {
             await axios.put(`${API_BASE_URL}/watchlists/${id}`, { name });
             setWatchlists(prev => prev.map(w => w.id === id ? { ...w, name } : w));
-        } catch { /* skip */ }
+        } catch (err) { setError(err.response?.data?.message || 'The watchlist could not be updated.'); }
     };
 
     const deleteWatchlist = async (id) => {
@@ -68,7 +72,7 @@ export const WatchlistProvider = ({ children }) => {
                 const remaining = watchlists.filter(w => w.id !== id);
                 setActiveWatchlistId(remaining.length > 0 ? remaining[0].id : null);
             }
-        } catch { /* skip */ }
+        } catch (err) { setError(err.response?.data?.message || 'The watchlist could not be updated.'); }
     };
 
     const addToWatchlist = async (watchlistId, stockSymbol, companyName) => {
@@ -91,17 +95,19 @@ export const WatchlistProvider = ({ children }) => {
                 ? { ...w, WatchlistItems: (w.WatchlistItems || []).filter(i => i.id !== itemId) }
                 : w
             ));
-        } catch { /* skip */ }
+        } catch (err) { setError(err.response?.data?.message || 'The watchlist could not be updated.'); }
     };
 
     useEffect(() => {
-        if (user) fetchWatchlists();
-    }, [user, fetchWatchlists]);
+        const controller = new AbortController();
+        if (userId) fetchWatchlists(controller.signal);
+        return () => controller.abort();
+    }, [userId, fetchWatchlists]);
 
     return (
         <WatchlistContext.Provider value={{
             watchlists, activeWatchlistId, setActiveWatchlistId,
-            watchlistPrices: prices, loading,
+            watchlistPrices: prices, loading, error,
             createWatchlist, renameWatchlist, deleteWatchlist,
             addToWatchlist, removeFromWatchlist, refreshWatchlists: fetchWatchlists
         }}>

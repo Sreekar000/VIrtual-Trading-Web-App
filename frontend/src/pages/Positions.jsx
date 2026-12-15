@@ -15,7 +15,7 @@ import SellModal from '../components/SellModal';
 const COLORS = ['#3b82f6', '#8b5cf6', '#06b6d4', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#6366f1', '#14b8a6', '#f97316'];
 
 const Positions = () => {
-    const { portfolio, stats, lifetimeStats, loading, sellStock } = usePortfolio();
+    const { portfolio, stats, lifetimeStats, loading, sellStock, portfolioError } = usePortfolio();
     const [sellTarget, setSellTarget] = useState(null);
     const [expandedSection, setExpandedSection] = useState(null);
     const [flashMap, setFlashMap] = useState({});
@@ -70,15 +70,8 @@ const Positions = () => {
         color: COLORS[i % COLORS.length]
     }));
 
-    // P&L data for line chart (simulated over time from portfolio)
-    const pnlData = portfolio.map((item, i) => ({
-        name: item.stockSymbol.replace('.NS', ''),
-        pnl: item.profit || 0,
-        value: item.value || 0
-    }));
-
     const formatCurrency = (val) => {
-        if (val === undefined || val === null) return '₹0';
+        if (!Number.isFinite(val)) return '—';
         return `₹${parseFloat(val).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     };
 
@@ -144,6 +137,8 @@ const Positions = () => {
     return (
         <div className="max-w-7xl mx-auto space-y-6">
             {/* Header */}
+            {portfolioError && <p role="alert" className="text-sm text-red-400">{portfolioError}</p>}
+            {stats.hasEstimatedValues && <p className="text-sm text-foreground/70">Positions without a quote are valued at recorded cost basis.</p>}
             <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-3xl font-black">Positions</h1>
@@ -221,7 +216,7 @@ const Positions = () => {
                                         <td className="p-3">{item.quantity}</td>
                                         <td className="p-3">₹{item.averagePrice?.toFixed(2)}</td>
                                         <td className={`p-3 font-bold transition-all duration-500 ${flashMap[item.stockSymbol] === 'up' ? 'price-flash-up text-emerald-400' : flashMap[item.stockSymbol] === 'down' ? 'price-flash-down text-red-400' : 'text-primary'}`}>
-                                            ₹{item.currentPrice?.toFixed(2)}
+                                            {item.hasMarketQuote ? "₹" + item.currentPrice?.toFixed(2) : "Unavailable"}
                                         </td>
                                         <td className="p-3 font-medium">₹{item.value?.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</td>
                                         <td className={`p-3 ${flashMap[item.stockSymbol] === 'up' ? 'price-flash-up' : flashMap[item.stockSymbol] === 'down' ? 'price-flash-down' : ''}`}>
@@ -293,7 +288,7 @@ const Positions = () => {
                         >
                             <StatBox label="Risk-Reward Ratio" value={`${lifetimeStats.riskRewardRatio}:1`} icon={Target} color="text-cyan-400" />
                             <StatBox label="Sharpe Ratio" value={lifetimeStats.sharpeRatio?.toFixed(2)} icon={Percent} color={lifetimeStats.sharpeRatio > 1 ? 'text-emerald-400' : 'text-amber-400'} />
-                            <StatBox label="Total Brokerage" value={formatCurrency(lifetimeStats.totalBrokerage)} icon={DollarSign} color="text-foreground/50" />
+                            <StatBox label="Brokerage charged" value={formatCurrency(lifetimeStats.totalBrokerage)} icon={DollarSign} color="text-foreground/50" />
                             <StatBox label="Positions" value={`${portfolio.length} open`} icon={Activity} />
                         </motion.div>
                     )}
