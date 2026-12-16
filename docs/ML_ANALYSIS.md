@@ -1,5 +1,7 @@
 # ML strategy outcome analysis
 
+The default ML Analysis mode trains stock direction models from daily Yahoo observations. Use **Trade Outcome Analysis** for the saved-backtest workflow described here. [Daily stock direction method and results](DIRECTION_ML.md)
+
 Open **Stock Intelligence → ML Analysis** and choose a saved execution profile. The analysis describes historical completed trades and, when a model clears validation and the current profile qualifies, estimates the probability that an eligible entry would have a positive net outcome under the recorded historical simulation policy.
 
 ## Architecture and local setup

@@ -367,3 +367,10 @@ When the user asks for a project audit or a significant implementation:
 - Replaced the stock price charts in Trade Stocks and Stock Intelligence with TradingView Lightweight Charts. Chrome verified candlesticks, volume, the line view, crosshair, pan, zoom, SMA 20, fullscreen and a 390 px viewport.
 - Live testing covered ten NSE stocks, 191 applicable metrics and 100 strategy executions. A current POLYCAB ROCE rule passed, and the historical run reported missing data. See the [stock-wise availability matrix and methods](docs/FUNDAMENTALS.md).
 - `node --test --test-timeout=10000 backend/tests/*.test.js` passed 45 tests. `python -m unittest discover -s ml_service/tests -q` passed 14. A clean frontend `npm ci`, `npm run lint` and `npm run build` passed. The build retained the existing main-chunk size warning.
+
+## 2026-12-16 — Daily observation stock-direction research
+
+- Added default Stock Direction Analysis alongside the advanced Trade Outcome Analysis. Express sends Yahoo daily adjusted-close series to the existing FastAPI service. Daily model artifacts and jobs have their own owner-scoped registry and share the existing single training slot. No backtest is required to train direction models.
+- Added chronological purging, held-out baseline comparisons, non-overlapping evidence checks and the stock intelligence research signal. The gate stayed closed for every live cohort evaluated.
+- Verified 5-, 10- and 20-session models for POLYCAB, RELIANCE, TCS, INFY and HDFCBANK on NSE and a 5-session TCS.BO model. RELIANCE.BO reported insufficient provider history. Chrome verified training, withheld inference, model reuse, reporting charts, both ML modes, and combined HOLD.
+- `node --test --test-timeout=10000 backend/tests/*.test.js` passed 47 tests. `python -m unittest discover -s ml_service/tests -q` passed 18. `npm run lint` and `npm run build` passed from the frontend directory. Results and manual workflow are in [Daily stock direction](docs/DIRECTION_ML.md).
