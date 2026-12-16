@@ -2,7 +2,7 @@ const express = require('express');
 const axios = require('axios');
 const auth = require('../middleware/auth');
 const market = require('../market/yahoo');
-const { DAY, ServiceError, invalid, normalizeSymbol, withTimeout } = require('../intelligence/contracts');
+const { DAY, ServiceError, exchangeDate, invalid, normalizeSymbol, withTimeout } = require('../intelligence/contracts');
 
 const router = express.Router();
 const ranges = {
@@ -99,7 +99,7 @@ router.get('/chart/:symbol', auth, endpoint(async req => {
         const { open, high, low, close, volume } = row;
         if (!Number.isFinite(time) || ![open, high, low, close].every(positive) ||
             low > Math.min(open, close) || high < Math.max(open, close)) continue;
-        if (!dates.has(time)) dates.set(time, { time, date: new Date(time).toLocaleDateString('en-IN', {
+        if (!dates.has(time)) dates.set(time, { time, sessionDate: exchangeDate(time), date: new Date(time).toLocaleDateString('en-IN', {
             day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata'
         }), open, high, low, close, volume: Number.isSafeInteger(volume) && volume >= 0 ? volume : null });
     }

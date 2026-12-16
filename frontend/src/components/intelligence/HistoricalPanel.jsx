@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import PriceChart from '../stocks/PriceChart';
 import { buttonClass, formatNumber, Panel, RequestStatus } from './shared';
 
 const PAGE_SIZE = 15;
@@ -41,17 +41,7 @@ function HistoryResults({ data }) {
             )}
             {!candles.length && <p className="text-sm">The provider returned no usable candles for this date range.</p>}
             {candles.length > 0 && <>
-                <div className="h-64" role="img" aria-label={`Historical closing prices for ${data.symbol}`}>
-                    <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={candles} margin={{ right: 10, top: 10 }}>
-                            <CartesianGrid stroke="hsl(var(--border))" vertical={false} />
-                            <XAxis dataKey="date" minTickGap={48} tick={{ fontSize: 11 }} />
-                            <YAxis domain={['auto', 'auto']} tick={{ fontSize: 11 }} />
-                            <Tooltip formatter={formatNumber} contentStyle={{ background: 'hsl(var(--card))', borderColor: 'hsl(var(--border))' }} />
-                            <Line type="linear" name="Close" dataKey="close" dot={candles.length === 1} strokeWidth={2} stroke="hsl(var(--primary))" isAnimationActive={false} />
-                        </LineChart>
-                    </ResponsiveContainer>
-                </div>
+                <PriceChart candles={candles} symbol={data.symbol} />
                 <div className="overflow-x-auto">
                     <table className="w-full text-right text-sm">
                         <caption className="sr-only">Daily open, high, low, close and volume</caption>

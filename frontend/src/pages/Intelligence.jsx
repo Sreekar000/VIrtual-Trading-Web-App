@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import FundamentalsOverview from '../components/stocks/FundamentalsOverview';
 import Backtesting from '../components/backtesting/Backtesting';
 import HistoricalPanel from '../components/intelligence/HistoricalPanel';
 import RulesPanel from '../components/intelligence/RulesPanel';
@@ -112,6 +113,7 @@ export default function Intelligence() {
                         </p>
                         {request && <p className="text-sm font-semibold" role="status">Analysis for {request.symbol} · {request.period ? periods[request.period] : `${request.from} to ${request.to}`}</p>}
                     </Panel>
+                    {request?.period && <FundamentalsOverview key={request.symbol} symbol={request.symbol} />}
                     <div className="grid items-start gap-5 xl:grid-cols-2">
                         <RulesPanel saved={saved} metadata={metadata} reload={{
                             rules: () => get(loadSaved, '/rules'), metadata: () => get(loadMetadata, '/rules/metadata')

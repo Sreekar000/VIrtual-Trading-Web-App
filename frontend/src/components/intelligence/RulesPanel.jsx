@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { api, buttonClass, describeError, fieldClass, Field, formatNumber, Panel, primaryClass, RequestStatus } from './shared';
 
-const fundamentalKeys = ['ROI', 'PE', 'PB', 'ROE', 'ROCE', 'EPS', 'REVENUE_GROWTH', 'DEBT_TO_EQUITY'];
 const blankCondition = () => ({ indicator: 'RSI', operator: 'LT', threshold: '' });
 const blankRule = () => ({ name: '', logic: 'AND', action: 'BUY', enabled: true, conditions: [blankCondition()] });
 
@@ -107,7 +106,7 @@ export default function RulesPanel({ saved, metadata, reload, state, retry, appl
     const [error, setError] = useState('');
     const rules = saved.data?.rules ?? [];
     const schema = metadata.data;
-    const fundamentalInUse = fundamentalKeys.filter(key => rules.some(rule => rule.enabled
+    const fundamentalInUse = (schema?.fundamentalKeys ?? []).filter(key => rules.some(rule => rule.enabled
         && rule.conditions.some(condition => condition.indicator === key)));
     const priorInUse = fundamentalInUse.filter(key => rules.some(rule => rule.enabled
         && rule.conditions.some(condition => condition.indicator === key && condition.operator.startsWith('CROSSES_'))));
@@ -175,10 +174,10 @@ export default function RulesPanel({ saved, metadata, reload, state, retry, appl
                 </ul>
             )}
             {fundamentalInUse.length > 0 && (
-                <details open={fundamentalInUse.includes('ROI') || fundamentalInUse.includes('ROCE')}>
+                <details open={fundamentalInUse.includes('ROI')}>
                     <summary className="text-sm font-semibold">Supply fundamental values</summary>
                     <p className="my-2 text-sm text-foreground/75">
-                        Optional values apply to this request. ROI, ROCE, and previous fundamentals require a supplied value.
+                        Optional values override the current snapshot. ROI and previous fundamentals require supplied values. Custom dates use supplied fundamentals only.
                     </p>
                     <div className="grid gap-2 sm:grid-cols-2">
                         {fundamentalInUse.map(key => (

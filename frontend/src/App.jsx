@@ -8,7 +8,6 @@ import { WatchlistProvider } from './context/WatchlistContext';
 import { MarketDataProvider } from './context/MarketDataContext';
 import Navbar from './components/Navbar';
 import Dashboard from './pages/Dashboard';
-import Stocks from './pages/Stocks';
 import History from './pages/History';
 import Leaderboard from './pages/Leaderboard';
 import Positions from './pages/Positions';
@@ -16,6 +15,7 @@ import Login from './pages/Login';
 import Signup from './pages/Signup';
 
 const Intelligence = React.lazy(() => import('./pages/Intelligence'));
+const Stocks = React.lazy(() => import('./pages/Stocks'));
 
 const PrivateRoute = ({ children }) => {
     const { user, loading, sessionError, restore } = useAuth();
@@ -44,7 +44,7 @@ const AppContent = () => {
                     <Route path="/signup" element={<Signup />} />
                     <Route path="/" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
                     <Route path="/positions" element={<PrivateRoute><Positions /></PrivateRoute>} />
-                    <Route path="/stocks" element={<PrivateRoute><Stocks /></PrivateRoute>} />
+                    <Route path="/stocks" element={<PrivateRoute><React.Suspense fallback={<p role="status">Loading stocks…</p>}><Stocks /></React.Suspense></PrivateRoute>} />
                     <Route path="/intelligence" element={<PrivateRoute><React.Suspense fallback={<p role="status">Loading Stock Intelligence…</p>}><Intelligence /></React.Suspense></PrivateRoute>} />
                     <Route path="/history" element={<PrivateRoute><History /></PrivateRoute>} />
                     <Route path="/leaderboard" element={<PrivateRoute><Leaderboard /></PrivateRoute>} />

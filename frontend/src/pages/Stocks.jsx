@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
 import { Search, TrendingUp, Activity, X, Star, BarChart3 } from 'lucide-react';
-import { Area, XAxis, YAxis, Tooltip, ResponsiveContainer, Bar, ComposedChart } from 'recharts';
+import PriceChart from '../components/stocks/PriceChart';
+import FundamentalsOverview from '../components/stocks/FundamentalsOverview';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTrade } from '../context/TradeContext';
 import { useWatchlist } from '../context/WatchlistContext';
@@ -28,7 +29,7 @@ const Stocks = () => {
     const [showChart, setShowChart] = useState(false);
     const [chartData, setChartData] = useState([]);
     const [chartRange, setChartRange] = useState('1m');
-    const [chartType, setChartType] = useState('line'); // 'line' or 'candle'
+    const [chartType, setChartType] = useState('candle');
     const [chartLoading, setChartLoading] = useState(false);
     const [chartError, setChartError] = useState('');
     const [searchError, setSearchError] = useState('');
@@ -164,7 +165,7 @@ const Stocks = () => {
             params: { range: chartRange }, signal: controller.signal, timeout: 6000
         }).then(({ data }) => {
             if (controller.signal.aborted) return;
-            setChartData(data.data.map(row => ({ ...row, candleRange: [row.low, row.high] })));
+            setChartData(data.data);
             if (data.dataStatus === 'PARTIAL') setChartError('Some provider candles were invalid and were omitted.');
         }).catch(error => {
             if (!controller.signal.aborted) setChartError(error.response?.data?.message || 'Chart data unavailable.');
@@ -173,28 +174,6 @@ const Stocks = () => {
         });
         return () => controller.abort();
     }, [showChart, selectedStock, chartRange]);
-
-    // Custom Candlestick shape for Recharts
-    const Candlestick = (props) => {
-        const { x, y, width, height, payload } = props;
-        const { low, high, open, close } = payload;
-        if (low === undefined || high === undefined) return null;
-
-        const isUp = close >= open;
-        const color = isUp ? '#10b981' : '#ef4444';
-
-        const wickHeight = Math.abs(height);
-        const scale = high === low ? 0 : wickHeight / (high - low);
-        const bodyStart = y + (high - Math.max(open, close)) * scale;
-        const bodyHeight = Math.max(Math.abs(open - close) * scale, 1);
-
-        return (
-            <g>
-                <line x1={x + width / 2} y1={y} x2={x + width / 2} y2={y + wickHeight} stroke={color} strokeWidth={1.5} />
-                <rect x={x} y={bodyStart} width={width} height={bodyHeight} fill={color} rx={1} />
-            </g>
-        );
-    };
 
     const handleTrade = async (type) => {
         if (!canOrder || orderPending.current) return;
@@ -420,125 +399,10 @@ const Stocks = () => {
                                                     </div>
                                                 </div>
 
-                                                {/* Chart Area */}
-                                                <div className="h-[320px] w-full mt-4">
-                                                    {chartLoading ? (
-                                                        <div className="h-full flex items-center justify-center">
-                                                            <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-                                                        </div>
-                                                    ) : chartData.length > 0 ? (
-                                                        <ResponsiveContainer width="100%" height="100%">
-                                                            <ComposedChart data={chartData} margin={{ top: 10, right: 5, left: 0, bottom: 0 }}>
-                                                                <defs>
-                                                                    <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
-                                                                        <stop
-                                                                            offset="0%"
-                                                                            stopColor={chartData[chartData.length - 1]?.close >= chartData[0]?.close ? '#10b981' : '#ef4444'}
-                                                                            stopOpacity={0.2}
-                                                                        />
-                                                                        <stop
-                                                                            offset="100%"
-                                                                            stopColor={chartData[chartData.length - 1]?.close >= chartData[0]?.close ? '#10b981' : '#ef4444'}
-                                                                            stopOpacity={0}
-                                                                        />
-                                                                    </linearGradient>
-                                                                </defs>
-                                                                <XAxis
-                                                                    dataKey="date"
-                                                                    axisLine={false}
-                                                                    tickLine={false}
-                                                                    tick={{ fontSize: 10, fill: 'currentColor', opacity: 0.3 }}
-                                                                    interval={Math.max(0, Math.floor(chartData.length / 6))}
-                                                                />
-                                                                <YAxis
-                                                                    yAxisId="price"
-                                                                    domain={['auto', 'auto']}
-                                                                    axisLine={false}
-                                                                    tickLine={false}
-                                                                    tick={{ fontSize: 10, fill: 'currentColor', opacity: 0.3 }}
-                                                                    width={60}
-                                                                    tickFormatter={(v) => `₹${v.toLocaleString()}`}
-                                                                />
-                                                                <YAxis
-                                                                    yAxisId="volume"
-                                                                    orientation="right"
-                                                                    domain={[0, (dataMax) => dataMax * 4]}
-                                                                    hide
-                                                                />
-                                                                <Tooltip
-                                                                    content={({ active, payload }) => {
-                                                                        if (active && payload && payload.length) {
-                                                                            const d = payload[0].payload;
-                                                                            return (
-                                                                                <div className="glass-card p-3 shadow-2xl border border-border/50 text-[11px] space-y-1 min-w-[140px]">
-                                                                                    <p className="font-bold border-b border-border/20 pb-1 mb-1">{d.date}</p>
-                                                                                    <div className="flex justify-between gap-4">
-                                                                                        <span className="text-foreground/40">Close:</span>
-                                                                                        <span className="font-bold text-primary">₹{d.close.toLocaleString()}</span>
-                                                                                    </div>
-                                                                                    {d.open && (
-                                                                                        <div className="flex justify-between gap-4">
-                                                                                            <span className="text-foreground/40">Open:</span>
-                                                                                            <span className="font-medium">₹{d.open.toLocaleString()}</span>
-                                                                                        </div>
-                                                                                    )}
-                                                                                    {d.high && (
-                                                                                        <div className="flex justify-between gap-4 text-emerald-400/80">
-                                                                                            <span>High:</span>
-                                                                                            <span>₹{d.high.toLocaleString()}</span>
-                                                                                        </div>
-                                                                                    )}
-                                                                                    {d.low && (
-                                                                                        <div className="flex justify-between gap-4 text-red-400/80">
-                                                                                            <span>Low:</span>
-                                                                                            <span>₹{d.low.toLocaleString()}</span>
-                                                                                        </div>
-                                                                                    )}
-                                                                                    {d.volume > 0 && (
-                                                                                        <div className="flex justify-between gap-4 pt-1 border-t border-border/10">
-                                                                                            <span className="text-foreground/40">Vol:</span>
-                                                                                            <span>{d.volume.toLocaleString()}</span>
-                                                                                        </div>
-                                                                                    )}
-                                                                                </div>
-                                                                            );
-                                                                        }
-                                                                        return null;
-                                                                    }}
-                                                                />
-                                                                <Bar
-                                                                    yAxisId="volume"
-                                                                    dataKey="volume"
-                                                                    fill="currentColor"
-                                                                    opacity={0.1}
-                                                                    radius={[2, 2, 0, 0]}
-                                                                />
-                                                                {chartType === 'line' ? (
-                                                                    <Area
-                                                                        yAxisId="price"
-                                                                        type="monotone"
-                                                                        dataKey="close"
-                                                                        stroke={chartData[chartData.length - 1]?.close >= chartData[0]?.close ? '#10b981' : '#ef4444'}
-                                                                        strokeWidth={2}
-                                                                        fill="url(#chartGradient)"
-                                                                        animationDuration={800}
-                                                                    />
-                                                                ) : (
-                                                                    <Bar
-                                                                        yAxisId="price"
-                                                                        dataKey="candleRange"
-                                                                        shape={<Candlestick />}
-                                                                        animationDuration={800}
-                                                                    />
-                                                                )}
-                                                            </ComposedChart>
-                                                        </ResponsiveContainer>
-                                                    ) : (
-                                                        <div className="h-full flex items-center justify-center text-foreground/30 text-sm">
-                                                            No chart data available
-                                                        </div>
-                                                    )}
-                                                </div>
+                                                {chartLoading ? <p role="status">Loading chart…</p> : chartData.length > 0 ? (
+                                                    <PriceChart candles={chartData} symbol={selectedStock} type={chartType}
+                                                        intraday={['1d', '1w'].includes(chartRange)} />
+                                                ) : <p>No chart data available</p>}
 
                                                 {/* Chart Stats */}
                                                 {chartError && <p role="status" className="text-sm text-amber-400">{chartError}</p>}
@@ -579,6 +443,7 @@ const Stocks = () => {
                                     <button disabled={!canOrder || ordering} onClick={() => handleTrade('SELL')} className="disabled:opacity-50 py-4 bg-red-500 text-white font-black rounded-xl hover:bg-red-600 transition-all shadow-lg shadow-red-500/20 active:scale-[0.98]" id="sell-button">SELL</button>
                                 </div>
                             </div>
+                            <FundamentalsOverview key={selectedStock} symbol={selectedStock} />
                         </motion.div>
                     ) : (
                         <div className="h-[500px] flex flex-col items-center justify-center glass-card text-foreground/30 space-y-4">
