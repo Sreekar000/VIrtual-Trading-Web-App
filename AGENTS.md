@@ -374,3 +374,9 @@ When the user asks for a project audit or a significant implementation:
 - Added chronological purging, held-out baseline comparisons, non-overlapping evidence checks and the stock intelligence research signal. The gate stayed closed for every live cohort evaluated.
 - Verified 5-, 10- and 20-session models for POLYCAB, RELIANCE, TCS, INFY and HDFCBANK on NSE and a 5-session TCS.BO model. RELIANCE.BO reported insufficient provider history. Chrome verified training, withheld inference, model reuse, reporting charts, both ML modes, and combined HOLD.
 - `node --test --test-timeout=10000 backend/tests/*.test.js` passed 47 tests. `python -m unittest discover -s ml_service/tests -q` passed 18. `npm run lint` and `npm run build` passed from the frontend directory. Results and manual workflow are in [Daily stock direction](docs/DIRECTION_ML.md).
+
+## 2026-12-16 — Unified Stock Intelligence
+
+- Added four independent panels for deterministic technical trend scores, historical KNN matches, unsupervised market regimes and strategy-return ranking. The strategy dataset calls the existing simulator with one fixed set of 21-session execution assumptions across all ten strategies and includes cash. Prior-only pattern and regime context, purged date groups and costed baselines guard evaluation.
+- Verified genuine Yahoo candles and all four panels for POLYCAB, RELIANCE, TCS, INFY and HDFCBANK on NSE. All five strategy models completed and reused the identical model on resubmission. All stayed historical-only. Results, thresholds, setup and the demonstration workflow are in [Unified Stock Intelligence](docs/UNIFIED_INTELLIGENCE.md).
+- `node --test --test-timeout=10000 backend/tests/*.test.js` passed 50 tests. `python -m unittest discover -s ml_service/tests -q` passed 23. Frontend `npm run lint` and `npm run build` passed. Chrome verified charts, training, reuse, backtest prefill and 390 px layout.

@@ -37,6 +37,7 @@ Express creates and synchronizes `backend/database.sqlite` on startup if it is a
 - [Deployment, health and persistence](DEPLOYMENT.md)
 - [Stock Intelligence and historical data](docs/STOCK_INTELLIGENCE.md)
 - [Backtesting](docs/BACKTESTING.md)
+- [Unified stock intelligence methodology and demonstration](docs/UNIFIED_INTELLIGENCE.md)
 - [Daily stock direction training and workflow](docs/DIRECTION_ML.md)
 - [ML service setup and advanced trade-outcome analysis](docs/ML_ANALYSIS.md)
 - [Stabilization audit and verification](docs/STABILIZATION_AUDIT.md)
