@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import FundamentalsOverview from '../components/stocks/FundamentalsOverview';
+import DirectionResearch from '../components/ml/DirectionResearch';
 import Backtesting from '../components/backtesting/Backtesting';
 import HistoricalPanel from '../components/intelligence/HistoricalPanel';
 import RulesPanel from '../components/intelligence/RulesPanel';
 import StrategyPanel from '../components/intelligence/StrategyPanel';
 import { api, buttonClass, Field, fieldClass, Panel, primaryClass, useRequest } from '../components/intelligence/shared';
 
-const MlAnalysis = React.lazy(() => import('../components/ml/MlAnalysis'));
+const MlAnalysis = React.lazy(() => import('../components/ml/MlModes'));
 
 const periods = { '1m': '1 month', '3m': '3 months', '6m': '6 months', '1y': '1 year', '2y': '2 years', '5y': '5 years', custom: 'Custom dates' };
 const numberFields = values => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '')
@@ -124,6 +125,10 @@ export default function Intelligence() {
                             selected={selection} setSelected={setSelection} parameters={parameters} setParameters={setParameters}
                             state={strategy} retry={() => retry('strategy')} apply={() => applyStrategy(request)} canApply={Boolean(request)} />
                     </div>
+                    {request?.period && <DirectionResearch
+                        key={JSON.stringify([request, selection, parameters, fundamentals, previousFundamentals])}
+                        symbol={request.symbol} period={request.period} strategy={{ id: selection, parameters: numberFields(parameters) }}
+                        fundamentals={numberFields(fundamentals)} previousFundamentals={numberFields(previousFundamentals)} />}
                     <HistoricalPanel state={history} retry={() => retry('historical')} />
                 </div>
             </div>
