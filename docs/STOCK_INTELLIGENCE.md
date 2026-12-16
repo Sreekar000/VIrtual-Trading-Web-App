@@ -1,6 +1,6 @@
 # Stock Intelligence
 
-Open **Stock Intelligence** in the signed-in app. Choose an NSE or BSE symbol and a period, then select **Analyse stock**. The page displays saved-rule evaluations, a configurable strategy, and a daily chart and OHLCV table. Each panel can report an error and retry independently. Rule and strategy actions are analysis outputs only. The [Backtesting section](BACKTESTING.md) runs historical simulations from the same data and indicator contracts. [ML Analysis](ML_ANALYSIS.md) evaluates historical outcomes for saved execution profiles.
+Open **Stock Intelligence** in the signed-in app. Choose an NSE or BSE symbol and a period, then select **Analyse stock**. The page displays saved-rule evaluations, a configurable strategy, a current fundamentals overview, and an interactive daily chart with an OHLCV table. Each panel can report an error and retry independently. Rule and strategy actions are analysis outputs only. The [Backtesting section](BACKTESTING.md) runs historical simulations from the same data and indicator contracts. [ML Analysis](ML_ANALYSIS.md) evaluates historical outcomes for saved execution profiles.
 
 ## Architecture and storage
 
@@ -19,6 +19,7 @@ Requests use JSON and the app's `Authorization: Bearer <token>` header. Successf
 | Method and path | Input and response |
 | --- | --- |
 | `GET /api/historical/:symbol` | Query `period=1m\|3m\|6m\|1y\|2y\|5y` (default `1y`), or inclusive `from=YYYY-MM-DD&to=YYYY-MM-DD` up to five years. `interval=1d` is optional. Returns symbol, interval, dates, source, currency, retrieval time, candles, status, quality, trailing coverage, price basis and provider-reported corporate-action dates. |
+| `GET /api/fundamentals/:symbol` | Returns current Yahoo Finance metrics with units, currency, source, reporting period, and availability. See [the fundamentals audit](FUNDAMENTALS.md). |
 | `GET /api/strategies` | Returns the ten strategy definitions, formulas, interpretations, parameter schemas and defaults. |
 | `POST /api/strategies/execute` | Supply `symbol`, `strategy` (ID), optional numeric `parameters`, and `candles`. Optional `asOf` excludes dates after the evaluation date. Returns the strategy, resolved parameters, values, signal, interpretation, candle counts and evaluation date. |
 | `GET /api/rules/metadata` | Returns allowed indicators, operators and actions. |
@@ -57,9 +58,8 @@ Supported comparison operators are `GT`, `LT`, `EQ`, `GTE`, `LTE`, `CROSSES_ABOV
 
 | Feature keys | Units and source |
 | --- | --- |
-| `ROI`, `ROCE` | Percent values supplied by the caller. Enter 30 for 30%. |
-| `PE`, `PB`, `EPS` | Yahoo trailing P/E, P/B and trailing EPS when available. EPS is in the provider's quote currency. |
-| `ROE`, `REVENUE_GROWTH` | Yahoo current snapshot ratios converted to percentages. |
+| `ROI` | Percent supplied by the caller. Enter 30 for 30%. |
+| Valuation, profitability, growth and balance-sheet metrics | Review the indicator list from `GET /api/rules/metadata` and the [fundamentals contract](FUNDAMENTALS.md). Money thresholds use absolute reported currency units. |
 | `DEBT_TO_EQUITY` | Yahoo debt-to-equity percentage converted to a ratio. Enter 0.75 for 75%. |
 | `RSI`, `SMA`, `EMA`, `MACD` | RSI(14), SMA(20), EMA(12), and the MACD(12,26) line, calculated from daily closes. |
 | `VOLUME`, `DAILY_CHANGE` | Candle volume and the percentage change from the previous close. |
