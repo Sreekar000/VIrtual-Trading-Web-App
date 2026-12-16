@@ -121,7 +121,8 @@ function validCache(row, query, now) {
             item.date <= query.to && (index === 0 || item.date > list[index - 1].date));
 }
 
-function createHistoricalService({ chart, persistence, now = Date.now, ttlMs = 300_000, timeoutMs = 3500, adjusted = false }) {
+function createHistoricalService({ chart, persistence, now = Date.now, ttlMs = 300_000, timeoutMs = 3500,
+    adjusted = false, maxDays = adjusted ? 3660 : undefined }) {
     const cache = new Map();
     const pending = new Map();
 
@@ -200,7 +201,7 @@ function createHistoricalService({ chart, persistence, now = Date.now, ttlMs = 3
     }
 
     async function get(input) {
-        const query = historicalQuery(input, now(), adjusted ? 3660 : undefined);
+        const query = historicalQuery(input, now(), maxDays);
         const key = keyFor(query);
         const cached = cache.get(key);
         if (cached?.expiresAt > now()) return structuredClone(cached.data);
@@ -215,7 +216,7 @@ function createHistoricalService({ chart, persistence, now = Date.now, ttlMs = 3
     }
 
     async function invalidate(input) {
-        const key = keyFor(historicalQuery(input, now(), adjusted ? 3660 : undefined));
+        const key = keyFor(historicalQuery(input, now(), maxDays));
         await pending.get(key)?.catch(() => {});
         cache.delete(key);
         await persistence?.remove(key);

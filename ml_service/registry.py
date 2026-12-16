@@ -25,7 +25,7 @@ class ArtifactError(Exception):
 
 def runtime(algorithm):
     packages = ["numpy", "scikit-learn", "joblib"]
-    if algorithm == "XGBoost":
+    if algorithm in {"XGBoost", "XGBRegressor"}:
         packages += ["xgboost"]
     try:
         return {name: package_version(name) for name in packages}
@@ -34,11 +34,12 @@ def runtime(algorithm):
 
 
 class Registry:
-    def __init__(self, root, *, schema=SCHEMA, features=FEATURES, prefix="v1"):
+    def __init__(self, root, *, schema=SCHEMA, features=FEATURES, prefix="v1", prediction_method="predict_proba"):
         self.root = Path(root).resolve()
         self.schema = schema
         self.features = tuple(features)
         self.prefix = prefix
+        self.prediction_method = prediction_method
 
     def _owner(self, owner):
         if not isinstance(owner, str) or not OWNER.fullmatch(owner):
@@ -96,7 +97,7 @@ class Registry:
                 entry = {key: report[key] for key in (
                     "modelVersion", "algorithm", "trainedAt", "featureSchema", "validationStatus"
                 )}
-                if self.prefix == "d1":
+                if self.prefix in {"d1", "s1"}:
                     entry.update({key: report["dataset"][key] for key in ("symbol", "years", "horizon", "trainingCutoff")})
                 reports.append(entry)
             except (ArtifactError, KeyError):
@@ -119,14 +120,15 @@ class Registry:
         # Include file metadata in the cache key so a replaced artifact is rechecked.
         try:
             stamp = path.stat()
-            artifact = self._load(path, report["artifactChecksum"], stamp.st_mtime_ns, stamp.st_size, self.features)
+            artifact = self._load(path, report["artifactChecksum"], stamp.st_mtime_ns, stamp.st_size,
+                                  self.features, self.prediction_method)
         except (OSError, KeyError) as error:
             raise ArtifactError("The saved model artifact is unavailable.") from error
         return report, artifact
 
     @staticmethod
     @lru_cache(maxsize=4)
-    def _load(path, checksum, modified, size, features):
+    def _load(path, checksum, modified, size, features, prediction_method):
         try:
             if size > 64 * 1024 * 1024:
                 raise ValueError("Artifact too large")
@@ -134,7 +136,7 @@ class Registry:
             if sha256(data).hexdigest() != checksum:
                 raise ValueError("Checksum mismatch")
             artifact = joblib.load(BytesIO(data))
-            if tuple(artifact["features"]) != features or not hasattr(artifact["model"], "predict_proba"):
+            if tuple(artifact["features"]) != features or not hasattr(artifact["model"], prediction_method):
                 raise ValueError("Incompatible feature schema")
             return artifact
         except Exception as error:

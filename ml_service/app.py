@@ -21,6 +21,8 @@ from .training import train
 from .direction.api import attach_direction
 from .direction.training import train as train_direction
 from .direction.data import FEATURES as DIRECTION_FEATURES, SCHEMA as DIRECTION_SCHEMA
+from .unified.api import attach_unified
+from .unified.ranking import FEATURES as RANK_FEATURES, SCHEMA as RANK_SCHEMA, train as train_ranking
 
 logger = logging.getLogger("stock_ml")
 
@@ -129,6 +131,9 @@ def create_app(token=None, artifact_dir=None):
     jobs = Jobs(registry, gate)
     direction = Registry(Path(root) / "direction", schema=DIRECTION_SCHEMA, features=DIRECTION_FEATURES, prefix="d1")
     direction_jobs = Jobs(direction, gate, train_direction)
+    ranking = Registry(Path(root) / "strategy-ranking", schema=RANK_SCHEMA, features=RANK_FEATURES,
+                       prefix="s1", prediction_method="predict")
+    ranking_jobs = Jobs(ranking, gate, train_ranking)
     app = FastAPI(title="Stock strategy outcome analysis", docs_url=None, redoc_url=None, openapi_url=None)
 
     def owner(authorization: str = Header(default=""), x_ml_owner: str = Header(default="")):
@@ -196,6 +201,7 @@ def create_app(token=None, artifact_dir=None):
         return analyze(registry, user, payload)
 
     attach_direction(app, owner, failure, direction, direction_jobs)
+    attach_unified(app, owner, failure, ranking, ranking_jobs)
     return app
 
 
