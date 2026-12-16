@@ -32,7 +32,7 @@ function Comparison({ result }) {
     );
 }
 
-export default function Backtesting({ symbol, catalog, savedRules, retryCatalog, retryRules }) {
+export default function Backtesting({ symbol, initialStrategy, catalog, savedRules, retryCatalog, retryRules }) {
     const [history, loadHistory] = useRequest();
     const [result, loadResult] = useRequest();
     const [comparison, loadComparison] = useRequest();
@@ -87,7 +87,7 @@ export default function Backtesting({ symbol, catalog, savedRules, retryCatalog,
         <div className="space-y-5">
             <RequestStatus state={catalog} retry={retryCatalog} loading="Loading strategies…" />
             <RequestStatus state={savedRules} retry={retryRules} loading="Loading saved rules…" />
-            <BacktestForm symbol={symbol} strategies={catalog.data?.strategies ?? []} savedRules={savedRules.data?.rules ?? []}
+            <BacktestForm symbol={symbol} initialStrategy={initialStrategy} strategies={catalog.data?.strategies ?? []} savedRules={savedRules.data?.rules ?? []}
                 onRun={run} busy={result.loading} />
             <RequestStatus state={result} retry={() => lastRun.current?.()} loading="Loading backtest results…" />
             {result.data && <BacktestResults result={result.data} />}

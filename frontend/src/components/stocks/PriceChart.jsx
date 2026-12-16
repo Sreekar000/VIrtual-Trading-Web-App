@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CandlestickSeries, CrosshairMode, HistogramSeries, LineSeries, TickMarkType, createChart } from 'lightweight-charts';
+import { CandlestickSeries, CrosshairMode, HistogramSeries, LineSeries, TickMarkType, createChart, createSeriesMarkers } from 'lightweight-charts';
 import { useTheme } from '../../context/ThemeContext';
 
 const rising = '#16a085';
@@ -19,7 +19,7 @@ function average(rows, length) {
     });
 }
 
-export default function PriceChart({ candles, symbol, type = 'candle', intraday = false }) {
+export default function PriceChart({ candles, symbol, type = 'candle', intraday = false, markers }) {
     const { theme } = useTheme();
     const wrapper = useRef(null);
     const container = useRef(null);
@@ -45,13 +45,14 @@ export default function PriceChart({ candles, symbol, type = 'candle', intraday 
             crosshair: { mode: CrosshairMode.Normal }
         });
         const candle = chart.addSeries(CandlestickSeries, { upColor: rising, downColor: falling, borderVisible: false, wickUpColor: rising, wickDownColor: falling });
+        const overlayMarkers = createSeriesMarkers(candle, []);
         const line = chart.addSeries(LineSeries, { color: '#5085f2', lineWidth: 2 });
         const volume = chart.addSeries(HistogramSeries, { priceScaleId: 'volume', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
         volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
         const sma = chart.addSeries(LineSeries, { color: '#e4a439', lineWidth: 2, lastValueVisible: false, priceLineVisible: false });
         const byTime = new Map();
         chart.subscribeCrosshairMove(event => setHover(byTime.get(event.time) ?? null));
-        instance.current = { chart, candle, line, volume, sma, byTime };
+        instance.current = { chart, candle, line, volume, sma, byTime, overlayMarkers };
         return () => {
             chart.remove();
             instance.current = null;
@@ -59,11 +60,12 @@ export default function PriceChart({ candles, symbol, type = 'candle', intraday 
     }, [theme, intraday]);
 
     useEffect(() => {
-        const { chart, candle, line, volume, sma, byTime } = instance.current;
+        const { chart, candle, line, volume, sma, byTime, overlayMarkers } = instance.current;
         const rows = candles.map(row => ({ ...row, time: intraday ? Math.floor(row.time / 1000) : row.sessionDate ?? row.date }));
         byTime.clear();
         rows.forEach(row => byTime.set(row.time, row));
         candle.setData(rows);
+        overlayMarkers.setMarkers((markers ?? []).filter(marker => byTime.has(marker.time)));
         line.setData(rows.map(row => ({ time: row.time, value: row.close })));
         volume.setData(rows.filter(row => Number.isFinite(row.volume)).map(row => ({
             time: row.time, value: row.volume, color: row.close >= row.open ? '#16a08588' : '#e05c6688'
@@ -71,7 +73,7 @@ export default function PriceChart({ candles, symbol, type = 'candle', intraday 
         sma.setData(average(rows, 20));
         chart.timeScale().fitContent();
         setHover(null);
-    }, [candles, theme, intraday]);
+    }, [candles, theme, intraday, markers]);
 
     useEffect(() => {
         const { candle, line, sma } = instance.current;

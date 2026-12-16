@@ -7,6 +7,7 @@ import RulesPanel from '../components/intelligence/RulesPanel';
 import StrategyPanel from '../components/intelligence/StrategyPanel';
 import { api, buttonClass, Field, fieldClass, Panel, primaryClass, useRequest } from '../components/intelligence/shared';
 
+const UnifiedDashboard = React.lazy(() => import('../components/intelligence/unified/UnifiedDashboard'));
 const MlAnalysis = React.lazy(() => import('../components/ml/MlModes'));
 
 const periods = { '1m': '1 month', '3m': '3 months', '6m': '6 months', '1y': '1 year', '2y': '2 years', '5y': '5 years', custom: 'Custom dates' };
@@ -14,7 +15,8 @@ const numberFields = values => Object.fromEntries(Object.entries(values).filter(
     .map(([key, value]) => [key, Number(value)]));
 
 export default function Intelligence() {
-    const [section, setSection] = useState('analysis');
+    const [section, setSection] = useState('unified');
+    const [backtestPreset, setBacktestPreset] = useState(null);
     const [backtestOpened, setBacktestOpened] = useState(false);
     const [mlOpened, setMlOpened] = useState(false);
     const [symbol, setSymbol] = useState('POLYCAB');
@@ -83,6 +85,8 @@ export default function Intelligence() {
         <div className="mx-auto max-w-7xl space-y-5">
             <h1 className="text-2xl font-black md:text-3xl">Stock Intelligence</h1>
             <nav aria-label="Stock Intelligence sections" className="flex flex-wrap gap-2">
+                <button type="button" aria-pressed={section === 'unified'} className={section === 'unified' ? primaryClass : buttonClass}
+                    onClick={() => setSection('unified')}>Unified intelligence</button>
                 <button type="button" aria-pressed={section === 'analysis'} className={section === 'analysis' ? primaryClass : buttonClass}
                     onClick={() => setSection('analysis')}>Stock analysis</button>
                 <button type="button" aria-pressed={section === 'backtesting'} className={section === 'backtesting' ? primaryClass : buttonClass}
@@ -90,6 +94,15 @@ export default function Intelligence() {
                 <button type="button" aria-pressed={section === 'ml'} className={section === 'ml' ? primaryClass : buttonClass}
                     onClick={() => { setMlOpened(true); setSection('ml'); }}>ML Analysis</button>
             </nav>
+            <div hidden={section !== 'unified'}>
+                <React.Suspense fallback={<p role="status">Loading unified intelligence…</p>}>
+                    <UnifiedDashboard catalog={catalog.data?.strategies ?? []} openBacktest={(stock, strategyId) => {
+                        setBacktestPreset(previous => ({ symbol: stock, strategyId, visit: (previous?.visit ?? 0) + 1 }));
+                        setBacktestOpened(true);
+                        setSection('backtesting');
+                    }} />
+                </React.Suspense>
+            </div>
             <div hidden={section !== 'analysis'}>
                 <div className="space-y-5">
                     <Panel title="Choose a stock">
@@ -133,7 +146,7 @@ export default function Intelligence() {
                 </div>
             </div>
             {backtestOpened && <div hidden={section !== 'backtesting'}>
-                <Backtesting symbol={symbol} catalog={catalog} savedRules={saved}
+                <Backtesting key={backtestPreset?.visit ?? 0} initialStrategy={backtestPreset?.strategyId} symbol={backtestPreset?.symbol ?? symbol} catalog={catalog} savedRules={saved}
                     retryCatalog={() => get(loadCatalog, '/strategies')} retryRules={() => get(loadSaved, '/rules')} />
             </div>}
             {mlOpened && <div hidden={section !== 'ml'}>

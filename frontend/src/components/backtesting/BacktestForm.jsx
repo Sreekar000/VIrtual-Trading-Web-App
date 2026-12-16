@@ -14,13 +14,13 @@ function Numeric({ label, value, onChange, min, max, step = '0.0001', required =
     );
 }
 
-export default function BacktestForm({ symbol, strategies, savedRules, onRun, busy }) {
+export default function BacktestForm({ symbol, initialStrategy, strategies, savedRules, onRun, busy }) {
     const now = Date.now();
     const lastDate = istDate(now - day);
     const [fields, setFields] = useState(() => ({
-        symbol, strategy: 'fibonacci-retracement', rule: '', startDate: istDate(now - 365 * day), endDate: lastDate,
-        capital: '1000000', sizing: 'percent', percent: '10', shares: '10', brokerage: '0.1',
-        slippage: '0.05', stop: '', target: '', potential: false, fibonacci: '',
+        symbol, strategy: initialStrategy ?? 'fibonacci-retracement', rule: '', startDate: istDate(now - 365 * day), endDate: lastDate,
+        capital: '1000000', sizing: 'percent', percent: initialStrategy ? '100' : '10', shares: '10', brokerage: '0.1',
+        slippage: '0.05', stop: '', target: '', potential: Boolean(initialStrategy), fibonacci: initialStrategy === 'fibonacci-retracement' ? '61.8' : '',
         parameters: {}
     }));
     const [error, setError] = useState('');
