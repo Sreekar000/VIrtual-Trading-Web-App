@@ -1,159 +1,299 @@
-import { useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from 'recharts';
+import { useState } from 'react';
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import PriceChart from '../../stocks/PriceChart';
-import { buttonClass, formatNumber } from '../shared';
+import { buttonClass } from '../shared';
 
-const percent = value => value == null ? 'Unavailable' : `${formatNumber(value)}%`;
-const share = value => value == null ? 'Unavailable' : percent(value * 100);
-const colors = ['#5284ea', '#149a80', '#d69238', '#d96381'];
-const gaugeColor = value => value == null ? 'hsl(var(--muted-foreground))' : value < 40 ? '#d96381' : value > 60 ? '#149a80' : '#d69238';
+const numbers = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+const counts = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+const signedNumbers = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2, signDisplay: 'exceptZero' });
+const number = value => Number.isFinite(value) ? numbers.format(value) : 'Unavailable';
+const whole = value => Number.isFinite(value) ? counts.format(value) : 'Unavailable';
+const percent = value => Number.isFinite(value) ? `${numbers.format(value)}%` : 'Unavailable';
+const signedPercent = value => Number.isFinite(value) ? `${signedNumbers.format(value)}%` : 'Unavailable';
+const share = value => Number.isFinite(value) ? percent(value * 100) : 'Unavailable';
 const featureName = key => key.replaceAll('_', ' ');
-const regimeName = item => `${item.trend} · ${item.volatility}`;
+const evidenceClass = 'min-w-0 rounded-lg border border-border px-3 py-2';
+const summaryClass = 'cursor-pointer py-1 text-sm font-semibold';
+const selectedClass = `${buttonClass} aria-pressed:border-primary aria-pressed:bg-primary/10`;
+const periods = { '1D': 'Day', '1W': 'Week', '1M': 'Month', '1Y': 'Year' };
+const plainTrend = {
+    'Strongly bearish': 'Strongly downward', Bearish: 'Downward', Neutral: 'Mixed',
+    Bullish: 'Upward', 'Strongly bullish': 'Strongly upward'
+};
+const indicators = {
+    SMA: 'Simple moving average', EMA: 'Exponential moving average', RSI: 'Momentum index (RSI)',
+    MACD: 'Gap between moving averages (MACD)', Momentum: 'Momentum return', ATR: 'Typical price range (ATR)',
+    'Relative volume': 'Trading volume vs usual', 'Prior range low': 'Previous low', 'Prior range high': 'Previous high'
+};
+const benchmarkName = {
+    historicalAverage: 'Historical average', regimeAverage: 'Average in similar markets', fixedSma: 'Moving-average strategy',
+    cash: 'Cash', buyHold: 'Buy and hold'
+};
+const outcomes = [
+    ['positive', 'Rose', 'bg-emerald-600'],
+    ['neutral', 'Held steady', 'bg-slate-500'],
+    ['negative', 'Fell', 'bg-rose-600']
+];
+const patternFeatures = {
+    return1: '1-session return', return5: '5-session return', return21: '21-session return', return63: '63-session return',
+    rsi14: 'Momentum index (RSI)', macd12_26: 'Moving average gap as share of price',
+    sma20_distance: 'Distance from 20-session average', sma50_distance: 'Distance from 50-session average',
+    volatility20: 'Daily price volatility', atr14: 'Typical price range as share of price', relative_volume20: 'Trading volume vs usual',
+    bollinger_width: 'Bollinger Band width', drawdown63: 'Decline from the 63-session high',
+    market_structure: 'Position in the prior range', trend1d: 'Day trend score', trend1w: 'Week trend score',
+    trend1m: 'Month trend score'
+};
+
+function trendLabel(reading) {
+    return plainTrend[reading.classification] ?? reading.classification;
+}
+
+function formatIndicator(key, value) {
+    if (!Number.isFinite(value)) return 'Unavailable';
+    if (key === 'Momentum') return signedPercent(value);
+    if (key === 'Relative volume') return `${number(value)}×`;
+    if (key === 'RSI') return number(value);
+    return `₹${number(value)}`;
+}
+
+function formatPatternValue(key, value) {
+    if (!Number.isFinite(value)) return 'Unavailable';
+    if (key === 'relative_volume20') return `${number(value)}×`;
+    if (key === 'rsi14' || key.startsWith('trend')) return whole(value * 100);
+    if (key === 'market_structure') return number(value);
+    return percent(value * 100);
+}
 
 export function Trend({ data }) {
     const [chosen, choose] = useState('1D');
     const selected = data.periods.find(item => item.period === chosen);
+    const week = data.periods.find(item => item.period === '1W');
+    const year = data.periods.find(item => item.period === '1Y');
+    const compare = [week, year].every(item => Number.isFinite(item?.score));
     return <div className="space-y-4">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {data.periods.map(item => <button type="button" key={item.period} aria-pressed={chosen === item.period}
-                onClick={() => choose(item.period)} className={`${buttonClass} flex min-w-0 flex-col gap-1 p-3 text-left aria-pressed:border-primary`}>
-                <span className="font-bold">{item.period} <span className="text-xs font-normal">{item.sessions} sessions</span></span>
-                <meter className="w-full accent-current" style={{ color: gaugeColor(item.score) }} min={0} max={100}
-                    value={item.score ?? 0} aria-label={item.score === null ? 'Trend score unavailable' : `${item.period} trend score`} hidden={item.score === null} />
-                <span>{item.score === null ? 'Unavailable' : formatNumber(item.score)} · {item.classification}</span>
-                <small className="text-foreground/70">{percent(item.returnPercent)} return</small>
-            </button>)}
+            {data.periods.map(item => {
+                const { score } = item;
+                const color = score < 40 ? '#e26b86' : score > 60 ? '#219b7d' : '#c88126';
+                return <button type="button" key={item.period} aria-pressed={chosen === item.period}
+                    onClick={() => choose(item.period)} className={`${selectedClass} flex min-w-0 flex-col gap-1 p-3 text-left`}>
+                    <span className="font-bold">{periods[item.period]}</span>
+                    <span className="text-xs font-normal text-foreground/70">{item.sessions} {item.sessions === 1 ? 'session' : 'sessions'}</span>
+                    <span>{trendLabel(item)}</span>
+                    {Number.isFinite(score) && <>
+                        <span role="meter" className="h-2 w-full overflow-hidden rounded-full bg-foreground/10"
+                            aria-valuemin={0} aria-valuemax={100} aria-valuenow={score} aria-label={`${item.period} trend score`}>
+                            <span aria-hidden="true" className="block h-full rounded-full" style={{ width: `${score}%`, backgroundColor: color }} />
+                        </span>
+                        <small className="font-normal text-foreground/70">{whole(score)} out of 100</small>
+                    </>}
+                    {Number.isFinite(item.returnPercent) && <small className="text-foreground/70">{signedPercent(item.returnPercent)} return</small>}
+                </button>;
+            })}
         </div>
-        {data.comparison && <p className="text-sm">{data.comparison}</p>}
-        {data.warnings.map(warning => <p key={warning} className="text-sm text-amber-700 dark:text-amber-300">{warning}</p>)}
-        <details open className="rounded border border-border p-3">
-            <summary className="cursor-pointer font-semibold">{chosen} indicators and contributions</summary>
-            <p className="my-2 text-sm">Available category weight {percent(selected.coverage)}. The score describes observed trend conditions.</p>
-            <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-                {Object.entries(selected.indicators).map(([key, value]) => <div key={key}><dt className="text-foreground/60">{key}</dt><dd>{formatNumber(value)}</dd></div>)}
+        <div className="space-y-1 text-sm">
+            {compare && <p className="font-semibold">{trendLabel(week)} over the past week · {trendLabel(year)} over the past year</p>}
+            <p className="text-foreground/70">Scores summarize past price and trading activity. Higher scores indicate a stronger upward trend.</p>
+            {data.warnings.map(warning => <p key={warning} className="text-amber-700 dark:text-amber-300">{
+                warning.includes('253 closes') ? 'The year view needs a continuous span of 253 closing prices.' : warning
+            }</p>)}
+        </div>
+        {selected && <details className={evidenceClass}>
+            <summary className={summaryClass}>{periods[chosen]} trend details</summary>
+            <p className="my-2 text-sm text-foreground/70">{percent(selected.coverage)} of the score’s indicator weight was available.</p>
+            <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                {Object.entries(selected.indicators).map(([key, value]) => <div key={key}>
+                    <dt className="text-foreground/70">{indicators[key] ?? key}</dt>
+                    <dd>{formatIndicator(key, value)}</dd>
+                </div>)}
             </dl>
-            <ul className="my-2 grid gap-1 text-sm sm:grid-cols-2">
-                {selected.contributions.map(item => <li key={item.label}>{item.label} · {formatNumber(item.contribution)} weighted points ({formatNumber(item.weight)} available)</li>)}
+            <ul className="my-3 grid gap-2 text-sm sm:grid-cols-2">
+                {selected.contributions.map(item => <li key={item.label}>{item.label} · {Number.isFinite(item.contribution)
+                    ? `${signedNumbers.format(item.contribution)} weighted points` : 'Unavailable'}</li>)}
             </ul>
-        </details>
+        </details>}
+    </div>;
+}
+
+function PatternCounts({ stats, count }) {
+    return <div className="space-y-2">
+        <div className="flex h-2 overflow-hidden rounded-full bg-foreground/10" aria-hidden="true">
+            {outcomes.map(([key, , color]) => <span key={key} className={color} style={{ width: `${100 * stats[key]}%` }} />)}
+        </div>
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {outcomes.map(([key, label, color]) => <li key={key} className="flex items-center gap-1.5">
+                <span className={`size-2 rounded-full ${color}`} aria-hidden="true" />{whole(stats[key] * count)} {label.toLowerCase()}
+            </li>)}
+        </ul>
     </div>;
 }
 
 export function Patterns({ data }) {
     const [horizon, chooseHorizon] = useState(5);
     const [date, chooseDate] = useState(null);
-    if (data.status !== 'AVAILABLE') return <p>Insufficient data for independent historical matches. {data.eligible} eligible observations.</p>;
+    if (data.status !== 'AVAILABLE') return <p>There aren’t enough separate historical matches to summarize. {whole(data.eligible)} periods qualified for review.</p>;
     const match = data.matches.find(item => item.date === date) ?? data.matches[0];
     const stats = data.statistics.find(item => item.sessions === horizon);
     const baseline = data.baseline.find(item => item.sessions === horizon);
-    const rows = data.matches.map(item => ({ date: item.date, value: item.returns[[1, 5, 21].indexOf(horizon)] }));
+    const horizonIndex = [1, 5, 21].indexOf(horizon);
+    const realizedReturns = data.matches.map(item => ({ date: item.date, value: item.returns[horizonIndex] }));
     return <div className="space-y-4">
-        <p className="text-sm">{data.independent} independent matches from {data.eligible} eligible observations · As of {data.asOf}</p>
-        <div className="flex flex-wrap gap-2">{[1, 5, 21].map(value => <button type="button" key={value} className={buttonClass}
-            aria-pressed={value === horizon} onClick={() => chooseHorizon(value)}>{value} sessions</button>)}</div>
-        <div className="overflow-x-auto"><table className="w-full whitespace-nowrap text-sm">
-            <thead><tr>{['Sample', 'Positive', 'Negative', 'Neutral', 'Mean', 'Median', 'Best', 'Worst'].map(key => <th key={key} className="p-2 text-left">{key}</th>)}</tr></thead>
-            <tbody>{[['Matches', stats], ['All eligible', baseline]].map(([label, item]) => <tr key={label} className="border-t border-border">
-                <th scope="row" className="p-2 text-left">{label}</th>
-                {['positive', 'negative', 'neutral'].map(key => <td className="p-2" key={key}>{share(item[key])}</td>)}
-                {['mean', 'median', 'best', 'worst'].map(key => <td className="p-2" key={key}>{percent(item[key])}</td>)}
-            </tr>)}</tbody>
-        </table></div>
-        <div className="h-52 min-w-0" aria-label="Historical match return distribution">
-            <ResponsiveContainer><BarChart data={rows}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="date" hide />
-                <YAxis /><Tooltip formatter={percent} /><Bar dataKey="value" name="Realized return" fill="#5284ea" /></BarChart></ResponsiveContainer>
+        <p className="text-sm text-foreground/70">Found {whole(data.independent)} similar, non-overlapping periods through {data.asOf}. Their outcomes describe what happened in the past.</p>
+        <div className="flex flex-wrap gap-2" aria-label="Time after each match">
+            {[1, 5, 21].map(value => <button type="button" key={value} className={selectedClass}
+                aria-pressed={value === horizon} onClick={() => chooseHorizon(value)}>{value} {value === 1 ? 'session' : 'sessions'}</button>)}
         </div>
-        <div className="flex flex-wrap gap-2">{data.matches.map(item => <button key={item.date} type="button" className={buttonClass}
-            aria-pressed={match.date === item.date} onClick={() => chooseDate(item.date)}>{item.date} · {formatNumber(item.similarity)} similarity</button>)}</div>
-        <p className="text-sm">Matched {match.date} · outcomes through {match.outcomeThrough} · 1D {percent(match.returns[0])} · 1W {percent(match.returns[1])} · 1M {percent(match.returns[2])}</p>
-        {!!match.candles.length && <PriceChart candles={match.candles} symbol={`${data.symbol} match ${match.date}`}
-            markers={[{ time: match.date, position: 'aboveBar', color: '#5284ea', shape: 'circle', text: 'Match' }]} />}
-        <details><summary className="cursor-pointer font-semibold">Feature comparisons and chronological benchmark</summary>
-            <ul className="grid gap-1 text-sm sm:grid-cols-2">{match.features.map(item => <li key={item.name}>
-                {featureName(item.name)} · current {formatNumber(item.current)} · match {formatNumber(item.match)}</li>)}</ul>
-            {data.validation.map(item => <p className="mt-1 text-sm" key={item.sessions}>{item.sessions} sessions · {item.cases} anchors ·
-                neighbour MAE {formatNumber(item.neighbourMae)} vs unconditional {formatNumber(item.baselineMae)}</p>)}
+        <div className="space-y-3 rounded-lg border border-border p-3">
+            <p className="font-semibold">What happened after {horizon} trading {horizon === 1 ? 'session' : 'sessions'}</p>
+            <PatternCounts stats={stats} count={data.independent} />
+            <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div><dt className="text-foreground/70">Middle return</dt><dd className="font-semibold">{signedPercent(stats.median)}</dd></div>
+                <div><dt className="text-foreground/70">Worst to best</dt><dd className="font-semibold">{signedPercent(stats.worst)} to {signedPercent(stats.best)}</dd></div>
+            </dl>
+        </div>
+        <details className={evidenceClass}>
+            <summary className={summaryClass}>Explore matching dates and price charts</summary>
+            <div className="my-2 h-44 min-w-0" aria-label="Realized returns for each historical match">
+                <ResponsiveContainer>
+                    <BarChart data={realizedReturns}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis dataKey="date" hide />
+                        <YAxis tickFormatter={signedPercent} width={58} />
+                        <Tooltip formatter={signedPercent} />
+                        <Bar dataKey="value" name="Realized return" isAnimationActive={false} onClick={item => {
+                            if (item.payload?.date) chooseDate(item.payload.date);
+                        }}>
+                            {realizedReturns.map(item => <Cell key={item.date}
+                                fill={item.value > .1 ? '#219b7d' : item.value < -.1 ? '#d96381' : '#64748b'} />)}
+                        </Bar>
+                    </BarChart>
+                </ResponsiveContainer>
+            </div>
+            <label className="my-3 flex flex-col items-start gap-2 text-sm font-medium sm:flex-row sm:items-center">
+                <span>Historical match</span>
+                <select value={match.date} onChange={event => chooseDate(event.target.value)}
+                    className="max-w-full rounded-lg border border-border bg-background px-3 py-2">
+                    {data.matches.map(item => <option key={item.date} value={item.date}>{item.date} · {whole(item.similarity)} match score</option>)}
+                </select>
+            </label>
+            <p className="mb-2 text-sm text-foreground/70">A higher match score means the indicators looked more alike.</p>
+            <p className="mb-3 text-sm">Returns after this match were {signedPercent(match.returns[0])} after 1 session, {signedPercent(match.returns[1])}
+                {' '}after 5, and {signedPercent(match.returns[2])} after 21.</p>
+            {!!match.candles.length && <PriceChart candles={match.candles} symbol={`${data.symbol} match ${match.date}`}
+                markers={[{ time: match.date, position: 'aboveBar', color: '#5284ea', shape: 'circle', text: 'Match' }]} />}
+            <details className="my-2">
+                <summary className={summaryClass}>Indicators behind this match</summary>
+                <ul className="grid gap-2 text-sm sm:grid-cols-2">
+                    {match.features.map(item => <li key={item.name}>{patternFeatures[item.name] ?? featureName(item.name)} · current {formatPatternValue(item.name, item.current)}
+                        {' '}· match {formatPatternValue(item.name, item.match)}</li>)}
+                </ul>
+            </details>
         </details>
-        <p className="text-sm text-foreground/70">These frequencies describe past observations. They are not forecast probabilities.</p>
-    </div>;
-}
-
-export function Regimes({ data }) {
-    const markers = useMemo(() => (data.transitions ?? []).map(item => ({
-        time: item.date, position: 'aboveBar', color: colors[item.to], shape: 'circle', size: .65
-    })), [data.transitions]);
-    if (data.status !== 'AVAILABLE') return <p>Insufficient or degenerate data for market regime detection.</p>;
-    return <div className="space-y-4">
-        <p className="font-semibold">{regimeName(data.current)} · {data.asOf}</p>
-        <p className="text-sm">Model fit through {data.trainingThrough} · {data.classified} chronological evaluation sessions · silhouette {formatNumber(data.silhouette)} ·
-            centroid separation {formatNumber(data.separation)} · chronological stability {formatNumber(data.stability)}</p>
-        <div className="h-60 min-w-0" aria-label="Regime clusters projected into two dimensions">
-            <ResponsiveContainer><ScatterChart><CartesianGrid /><XAxis type="number" dataKey="x" name="PC 1" />
-                <YAxis type="number" dataKey="y" name="PC 2" /><Tooltip /><Legend />
-                {data.clusters.map(cluster => <Scatter key={cluster.id} name={`Cluster ${cluster.id + 1}`}
-                    data={data.points.filter(item => item.id === cluster.id)} fill={colors[cluster.id]} />)}
-            </ScatterChart></ResponsiveContainer>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2">{data.clusters.map(cluster => <details key={cluster.id} className="rounded border border-border p-3 text-sm">
-            <summary className="cursor-pointer font-semibold" style={{ color: colors[cluster.id] }}>Cluster {cluster.id + 1} · {regimeName(cluster)}</summary>
-            <p>{cluster.count} sessions · {share(cluster.count / data.classified)} · mean next 21 sessions {percent(cluster.meanForward21)}
-                {' '}· annualized volatility {percent(cluster.annualizedVolatility)}</p>
-            <ul>{Object.entries(cluster.description).map(([key, value]) => <li key={key}>{featureName(key)} {formatNumber(value)}</li>)}</ul>
-        </details>)}</div>
-        <PriceChart candles={data.candles} symbol={`${data.symbol} regime transitions`} markers={markers} />
-        <details><summary className="cursor-pointer font-semibold">Recent transitions ({data.transitions.length} total)</summary>
-            <ul className="text-sm">{data.transitions.slice(-12).reverse().map(item => <li key={item.date}>{item.date} · Cluster {item.from + 1} to {item.to + 1}</li>)}</ul>
+        <details className={evidenceClass}>
+            <summary className={summaryClass}>Compare with all historical periods</summary>
+            <p className="my-1 text-sm">Average return after {horizon} sessions was {signedPercent(stats.mean)} for the matches and {signedPercent(baseline.mean)}
+                {' '}across {whole(data.eligible)} eligible periods. Moves within 0.1% of zero count as steady.</p>
+            <ul className="space-y-1 text-sm text-foreground/70">
+                {data.validation.map(item => <li key={item.sessions}>{item.sessions} sessions · average prediction error {number(item.neighbourMae)}
+                    {' '}percentage points with matches and {number(item.baselineMae)} with the wider historical average ({whole(item.cases)} test dates)</li>)}
+            </ul>
         </details>
     </div>;
 }
 
 function Evaluation({ report }) {
-    return <details open className="space-y-2">
-        <summary className="cursor-pointer font-semibold">Model and benchmark evaluation</summary>
-        <p className="text-sm">{report.validationStatus.replaceAll('_', ' ')} · {report.dataset.dates} dates · train / validation / test {report.dataset.partitionCounts.join(' / ')}</p>
-        <div className="overflow-x-auto"><table className="w-full whitespace-nowrap text-sm">
-            <thead><tr>{['Set / model', 'MAE', 'RMSE', 'Spearman', 'Top 1', 'Top 3', 'Net', 'Sharpe', 'Drawdown'].map(key => <th key={key} className="p-2 text-left">{key}</th>)}</tr></thead>
-            <tbody>{['validation', 'test'].flatMap(set => [[report.algorithm, report[set]], ...Object.entries(report.baselines[set])].map(([key, result]) => {
-                const performance = result.portfolio ?? result;
-                return <tr key={set + key} className="border-t border-border">
-                    <th scope="row" className="p-2 text-left">{set} · {key}</th>
-                    {['mae', 'rmse', 'spearman'].map(metric => <td className="p-2" key={metric}>{formatNumber(result[metric])}</td>)}
-                    <td className="p-2">{share(result.top1)}</td><td className="p-2">{share(result.top3)}</td>
-                    <td className="p-2">{percent(performance.netReturn)}</td><td className="p-2">{formatNumber(performance.sharpe)}</td>
-                    <td className="p-2">{percent(performance.maxDrawdown)}</td>
-                </tr>;
-            }))}</tbody>
-        </table></div>
-        <ul className="text-sm">{Object.entries(report.candidates).map(([name, item]) => <li key={name}>
-            {name} · validation MAE {formatNumber(item.validation.mae)} · walk-forward MAE {item.walkForwardMae.map(formatNumber).join(' / ') || 'Unavailable'}</li>)}</ul>
+    const benchmarks = report.baselines.test;
+    return <details className={evidenceClass}>
+        <summary className={summaryClass}>How the model was tested</summary>
+        <div className="space-y-3 py-2 text-sm">
+            <p>{report.validationStatus === 'APPROVED' ? 'The model passed the required tests.' : 'The model fell short of the tests required to display estimates.'}
+                {' '}Training, validation and final test used {report.dataset.partitionCounts.map(whole).join(' / ')} dates.</p>
+            <dl className="grid grid-cols-3 gap-2">
+                {[[report.algorithm, report.test.portfolio], ['Buy and hold', benchmarks.buyHold], ['Cash', benchmarks.cash]].map(([key, performance]) => (
+                    <div key={key} className="min-w-0"><dt className="text-foreground/70">{key}</dt><dd className="font-semibold">{signedPercent(performance.netReturn)}</dd></div>
+                ))}
+            </dl>
+            <details>
+                <summary className={summaryClass}>Full test and baseline metrics</summary>
+                <div className="overflow-x-auto">
+                    <table className="w-full whitespace-nowrap text-sm">
+                        <thead><tr>{['Model or baseline', 'Average error', 'RMSE', 'Rank agreement', 'Best pick', 'Top 3', 'Net return', 'Sharpe ratio', 'Largest decline'].map(key =>
+                            <th key={key} className="p-2 text-left">{key}</th>)}</tr></thead>
+                        <tbody>{['validation', 'test'].flatMap(set => [[report.algorithm, report[set]], ...Object.entries(report.baselines[set])].map(([key, result]) => {
+                            const performance = result.portfolio ?? result;
+                            return <tr key={set + key} className="border-t border-border">
+                                <th scope="row" className="p-2 text-left">{set === 'test' ? 'Final test' : 'Validation'} · {benchmarkName[key] ?? key}</th>
+                                {['mae', 'rmse', 'spearman'].map(metric => <td className="p-2" key={metric}>{number(result[metric])}</td>)}
+                                <td className="p-2">{share(result.top1)}</td><td className="p-2">{share(result.top3)}</td>
+                                <td className="p-2">{signedPercent(performance.netReturn)}</td><td className="p-2">{number(performance.sharpe)}</td>
+                                <td className="p-2">{percent(performance.maxDrawdown)}</td>
+                            </tr>;
+                        }))}</tbody>
+                    </table>
+                </div>
+                <ul className="space-y-1 text-sm">
+                    {Object.entries(report.candidates).map(([name, item]) => <li key={name}>
+                        {name} · validation average error {number(item.validation.mae)} · repeated tests {item.walkForwardMae.map(number).join(' / ') || 'Unavailable'}</li>)}
+                </ul>
+            </details>
+        </div>
     </details>;
 }
 
+function StrategyCard({ item, name, predictive, sampleCount, openBacktest }) {
+    const cash = item.strategyId === 'cash';
+    return <li className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-3 text-sm">
+        <div>
+            <h3 className="font-semibold">#{whole(item.rank)} · {name}</h3>
+            <p className="text-foreground/70">Relative score {whole(item.suitability)} out of 100</p>
+            {Number.isFinite(item.suitability) && <meter className="w-full" min={0} max={100}
+                value={item.suitability} aria-label={`${name} relative score`} />}
+        </div>
+        <dl className="grid grid-cols-2 gap-2">
+            <div>
+                <dt className="text-foreground/70">{predictive ? '21-session estimate' : 'Historical average'}</dt>
+                <dd className="font-semibold">{signedPercent(predictive ? item.predictedNet : item.meanReturn)}</dd>
+            </div>
+            <div><dt className="text-foreground/70">Largest decline</dt><dd className="font-semibold">{percent(item.drawdown)}</dd></div>
+        </dl>
+        <details>
+            <summary className={summaryClass}>Performance details</summary>
+            <p className="mb-1 text-foreground/70">{cash ? 'No money put at risk in this comparison.' : item.active > 0
+                ? `Traded in ${whole(item.active)} of ${whole(item.eligible)} periods.` : 'This strategy placed no trades in the periods reviewed.'}</p>
+            {!cash && <dl className="grid grid-cols-2 gap-2">
+                <div><dt className="text-foreground/70">Average over {whole(sampleCount)} periods</dt><dd>{signedPercent(item.meanReturn)}</dd></div>
+                <div><dt className="text-foreground/70">Total historical return</dt><dd>{signedPercent(item.historicalNet)}</dd></div>
+                <div><dt className="text-foreground/70">Winning trades</dt><dd>{share(item.winRate)}</dd></div>
+                <div><dt className="text-foreground/70">Gains per unit lost</dt><dd>{number(item.profitFactor)}</dd></div>
+            </dl>}
+            {!!item.drivers?.length && <ul className="mt-2 space-y-1 text-foreground/70">
+                {item.drivers.map(driver => <li key={driver.feature}>{featureName(driver.feature)} {signedNumbers.format(driver.contribution)} percentage points</li>)}
+            </ul>}
+        </details>
+        {!cash && <button type="button" className={`${buttonClass} mt-auto self-start`} onClick={openBacktest}>Open backtest</button>}
+    </li>;
+}
+
 export function Ranking({ data, catalog, openBacktest }) {
-    if (data.status === 'INSUFFICIENT_DATA') return <p>Insufficient independent strategy evidence ({data.independent} eligible non-overlapping windows).</p>;
+    if (data.status === 'INSUFFICIENT_DATA') return <p>This history contains {whole(data.independent)} separate test periods. A ranking needs at least eight.</p>;
+    const predictive = data.status === 'PREDICTIVE';
+    const name = item => catalog.find(entry => entry.id === item.strategyId)?.name
+        ?? (item.strategyId === 'cash' ? 'Cash / no trade' : item.strategyId.replaceAll('-', ' '));
+    const display = item => <StrategyCard key={item.strategyId} item={item} name={name(item)} predictive={predictive}
+        sampleCount={data.contextWindows} openBacktest={() => openBacktest(data.symbol, item.strategyId)} />;
+
     return <div className="space-y-4">
-        <p className="font-semibold">{data.status === 'PREDICTIVE' ? 'Validated predictive ranking' : 'Historical evidence ranking'}</p>
-        <p className="text-sm">{data.eligible} eligible dates · {data.independent} independent windows · {data.contextWindows} in ranking context ·
-            {' '}{data.regime?.join(' · ') ?? 'Regime unavailable'} · {data.patternMatches} independent pattern matches</p>
-        <p className="text-sm">{data.historicalContext === 'REGIME_MATCHED' ? 'Historical context uses windows with a matching regime.' : 'Historical context uses all independent windows.'}
-            {data.cashLeads && ' Cash leads this ranking.'} Suitability is a relative position, not probability of profit.</p>
-        <div className="overflow-x-auto"><table className="w-full whitespace-nowrap text-sm">
-            <thead><tr>{['Rank', 'Strategy', 'Suitability', 'Estimated net', 'Historical mean', 'Historical net', 'Win rate', 'Profit factor', 'Drawdown', 'Active / eligible', 'Evidence', ''].map(key =>
-                <th key={key} className="p-2 text-left">{key}</th>)}</tr></thead>
-            <tbody>{data.rankings.map(item => <tr key={item.strategyId} className="border-t border-border">
-                <td className="p-2">{item.rank}</td>
-                <th scope="row" className="p-2 text-left">{catalog.find(entry => entry.id === item.strategyId)?.name ?? (item.strategyId === 'cash' ? 'Cash / no trade' : item.strategyId)}</th>
-                <td className="p-2">{formatNumber(item.suitability)} / 100</td><td className="p-2">{percent(item.predictedNet)}</td>
-                <td className="p-2">{percent(item.meanReturn)}</td><td className="p-2">{percent(item.historicalNet)}</td>
-                <td className="p-2">{share(item.winRate)}</td><td className="p-2">{formatNumber(item.profitFactor)}</td>
-                <td className="p-2">{percent(item.drawdown)}</td><td className="p-2">{item.active} / {item.eligible}</td>
-                <td className="p-2">{item.drivers?.length ? item.drivers.map(driver => (
-                    <div key={driver.feature}>{featureName(driver.feature)} {formatNumber(driver.contribution)} pp</div>
-                )) : item.strategyId === 'cash' ? 'No exposure or costs' : item.active === 0 ? 'No trades in eligible windows'
-                    : `Mean net return over ${data.contextWindows} comparable windows`}</td>
-                <td className="p-2">{item.strategyId !== 'cash' && <button type="button" className={buttonClass} onClick={() => openBacktest(data.symbol, item.strategyId)}>Open backtest</button>}</td>
-            </tr>)}</tbody>
-        </table></div>
+        <div className="space-y-1 text-sm">
+            <p className="font-semibold">{predictive ? 'Validated model ranking' : 'Historical evidence ranking'}</p>
+            <p>{data.historicalContext === 'REGIME_MATCHED' ? `Historical averages use ${whole(data.contextWindows)} separate test periods with similar market behaviour.`
+                : `Historical averages use all ${whole(data.independent)} separate test periods.`} {data.cashLeads && 'Holding cash leads this comparison.'}</p>
+            <p className="text-foreground/70">The score shows relative standing among the approaches reviewed. Estimates require a current model that passed validation.</p>
+        </div>
+        <ol className="grid gap-3 md:grid-cols-3">{data.rankings.slice(0, 3).map(display)}</ol>
+        {data.rankings.length > 3 && <details className={evidenceClass}>
+            <summary className={summaryClass}>See the remaining approaches ({data.rankings.length - 3})</summary>
+            <ol className="my-2 grid gap-3 md:grid-cols-3">{data.rankings.slice(3).map(display)}</ol>
+        </details>}
         {data.evaluation && <Evaluation report={data.evaluation} />}
     </div>;
 }

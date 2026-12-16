@@ -19,7 +19,7 @@ function average(rows, length) {
     });
 }
 
-export default function PriceChart({ candles, symbol, type = 'candle', intraday = false, markers }) {
+export default function PriceChart({ candles, symbol, type = 'candle', intraday = false, markers, sessionOverlays }) {
     const { theme } = useTheme();
     const wrapper = useRef(null);
     const container = useRef(null);
@@ -28,6 +28,7 @@ export default function PriceChart({ candles, symbol, type = 'candle', intraday 
     const [hover, setHover] = useState(null);
     const [full, setFull] = useState(false);
     const [expanded, setExpanded] = useState(false);
+    const hasSessionOverlays = Boolean(sessionOverlays);
 
     useEffect(() => {
         const dark = theme === 'dark';
@@ -49,18 +50,24 @@ export default function PriceChart({ candles, symbol, type = 'candle', intraday 
         const line = chart.addSeries(LineSeries, { color: '#5085f2', lineWidth: 2 });
         const volume = chart.addSeries(HistogramSeries, { priceScaleId: 'volume', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
         volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+        // A separate scale keeps the regime band above the candles and off the price axis.
+        const sessions = hasSessionOverlays ? chart.addSeries(HistogramSeries, {
+            priceScaleId: 'session-overlay', lastValueVisible: false, priceLineVisible: false,
+            autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 1 } })
+        }) : null;
+        sessions?.priceScale().applyOptions({ scaleMargins: { top: 0.01, bottom: 0.95 } });
         const sma = chart.addSeries(LineSeries, { color: '#e4a439', lineWidth: 2, lastValueVisible: false, priceLineVisible: false });
         const byTime = new Map();
         chart.subscribeCrosshairMove(event => setHover(byTime.get(event.time) ?? null));
-        instance.current = { chart, candle, line, volume, sma, byTime, overlayMarkers };
+        instance.current = { chart, candle, line, volume, sessions, sma, byTime, overlayMarkers };
         return () => {
             chart.remove();
             instance.current = null;
         };
-    }, [theme, intraday]);
+    }, [theme, intraday, hasSessionOverlays]);
 
     useEffect(() => {
-        const { chart, candle, line, volume, sma, byTime, overlayMarkers } = instance.current;
+        const { chart, candle, line, volume, sessions, sma, byTime, overlayMarkers } = instance.current;
         const rows = candles.map(row => ({ ...row, time: intraday ? Math.floor(row.time / 1000) : row.sessionDate ?? row.date }));
         byTime.clear();
         rows.forEach(row => byTime.set(row.time, row));
@@ -70,17 +77,21 @@ export default function PriceChart({ candles, symbol, type = 'candle', intraday 
         volume.setData(rows.filter(row => Number.isFinite(row.volume)).map(row => ({
             time: row.time, value: row.volume, color: row.close >= row.open ? '#16a08588' : '#e05c6688'
         })));
+        sessions?.setData(rows.map(({ time }) => {
+            const classification = sessionOverlays.get(time);
+            return classification ? { time, value: 1, color: classification.color } : { time };
+        }));
         sma.setData(average(rows, 20));
         chart.timeScale().fitContent();
         setHover(null);
-    }, [candles, theme, intraday, markers]);
+    }, [candles, theme, intraday, markers, sessionOverlays]);
 
     useEffect(() => {
         const { candle, line, sma } = instance.current;
         candle.applyOptions({ visible: type === 'candle' });
         line.applyOptions({ visible: type === 'line' });
         sma.applyOptions({ visible: overlay });
-    }, [theme, intraday, type, overlay]);
+    }, [theme, intraday, type, overlay, hasSessionOverlays]);
 
     useEffect(() => {
         const change = () => setFull(document.fullscreenElement === wrapper.current);
@@ -105,6 +116,7 @@ export default function PriceChart({ candles, symbol, type = 'candle', intraday 
     }
 
     const row = hover ?? candles.at(-1);
+    const session = row && sessionOverlays?.get(row.sessionDate ?? row.date);
     return (
         <section ref={wrapper} aria-label={`Interactive price chart for ${symbol}`}
             className={`${expanded ? 'fixed inset-0 z-[100] p-4' : ''} flex min-w-0 flex-col gap-2 bg-card`}>
@@ -121,6 +133,10 @@ export default function PriceChart({ candles, symbol, type = 'candle', intraday 
                 {['open', 'high', 'low', 'close', 'volume'].map(key => (
                     <span key={key}>{key[0].toUpperCase() + key.slice(1)} <strong>{Number.isFinite(row[key]) ? values.format(row[key]) : '—'}</strong></span>
                 ))}
+                {hasSessionOverlays && <span className="inline-flex items-center gap-1.5">
+                    {session && <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ backgroundColor: session.color }} />}
+                    <strong>{session?.label ?? 'No regime for this session'}</strong>
+                </span>}
             </div>}
             {overlay && candles.length < 20 && <p className="text-xs text-foreground/70">SMA 20 needs at least 20 candles.</p>}
             <div ref={container} className={full || expanded ? 'min-h-0 flex-1' : 'h-72 sm:h-96'} />

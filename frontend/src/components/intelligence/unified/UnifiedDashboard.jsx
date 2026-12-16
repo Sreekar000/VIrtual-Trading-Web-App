@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { api, buttonClass, fieldClass, Field, Panel, primaryClass, RequestStatus, useRequest } from '../shared';
-import { Patterns, Ranking, Regimes, Trend } from './Panels';
+import { Patterns, Ranking, Trend } from './Panels';
+import MarketBehaviour from './MarketBehaviour';
 
 const submit = (path, data, signal) => api(`/unified/${path}`, { method: 'POST', data, signal, timeout: 90000 });
 
-function PanelRequest({ title, endpoint, request, component: Content }) {
+function PanelRequest({ title, endpoint, request, component: Content, contentProps }) {
     const [state, run] = useRequest();
     const reload = () => run(signal => endpoint === 'trend'
         ? api(`/unified/trend/${encodeURIComponent(request.symbol)}`, { signal, timeout: 25000 })
@@ -15,11 +16,10 @@ function PanelRequest({ title, endpoint, request, component: Content }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     return <Panel title={title}><RequestStatus state={state} retry={reload} />
-        {state.data && <Content data={state.data} />}</Panel>;
+        {state.data && <Content data={state.data} {...contentProps} />}</Panel>;
 }
 
-function StrategyIntelligence({ request, catalog, openBacktest }) {
-    const [state, load] = useRequest();
+function StrategyIntelligence({ request, catalog, openBacktest, state, load }) {
     const [service, loadService] = useRequest();
     const [training, train] = useRequest();
     const [job, setJob] = useState(null);
@@ -75,22 +75,41 @@ function StrategyIntelligence({ request, catalog, openBacktest }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [id]);
 
-    return <Panel title="Strategy intelligence">
-        <div className="flex flex-wrap gap-2">
-            <button type="button" className={primaryClass} disabled={!service.data?.canTrain || training.loading || Boolean(id)}
-                onClick={() => start(false)}>Train strategy model</button>
-            {state.data?.evaluation && <button type="button" className={buttonClass}
-                disabled={!service.data?.canTrain || training.loading || Boolean(id)} onClick={() => start(true)}>Retrain</button>}
-        </div>
-        {service.data && !service.data.canTrain && <p className="text-sm">Training requires an account listed in ML_TRAINER_USER_IDS.</p>}
-        <RequestStatus state={service} retry={status} />
-        <RequestStatus state={training} retry={() => start(false)} loading="Preparing costed outcomes for all ten strategies…" />
-        {job && <p role="status">{job.status.replaceAll('_', ' ')}{job.status === 'RUNNING' && job.stage ? ` · ${job.stage.replaceAll('_', ' ')}` : ''}
-            {job.message ? ` · ${job.message}` : ''}</p>}
-        {pollError && <p role="status">Training status temporarily unavailable. Retrying.</p>}
-        <RequestStatus state={state} retry={reload} loading="Preparing independent historical strategy evidence…" />
+    const canTrain = service.data?.serviceStatus === 'AVAILABLE' && service.data.canTrain;
+    return <Panel title="Strategy comparison">
+        <RequestStatus state={state} retry={reload} loading="Comparing how strategies performed after costs…" />
         {state.data && <Ranking data={state.data} catalog={catalog} openBacktest={openBacktest} />}
+        <details className="space-y-3 rounded-lg border border-border p-3">
+            <summary className="cursor-pointer font-semibold">Strategy model training</summary>
+            <p className="text-sm text-foreground/70">Training tests whether the model can improve on simple historical comparisons. The strategy comparison still works with historical results alone.</p>
+            <div className="flex flex-wrap gap-2">
+                <button type="button" className={primaryClass} disabled={!canTrain || training.loading || Boolean(id)}
+                    onClick={() => start(false)}>Train strategy model</button>
+                {state.data?.evaluation && <button type="button" className={buttonClass}
+                    disabled={!canTrain || training.loading || Boolean(id)} onClick={() => start(true)}>Retrain</button>}
+            </div>
+            {service.data?.serviceStatus === 'AVAILABLE' && !service.data.canTrain && <p className="text-sm">This account can view historical comparisons. Contact the app administrator for model training access.</p>}
+            {service.data && service.data.serviceStatus !== 'AVAILABLE' && <p className="text-sm">Model training is currently unavailable.</p>}
+            <RequestStatus state={service} retry={status} />
+            <RequestStatus state={training} retry={() => start(false)} loading="Preparing costed outcomes for all ten strategies…" />
+            {job && <p role="status">{job.status.replaceAll('_', ' ')}{job.status === 'RUNNING' && job.stage ? ` · ${job.stage.replaceAll('_', ' ')}` : ''}
+                {job.message ? ` · ${job.message}` : ''}</p>}
+            {pollError && <p role="status">Training status temporarily unavailable. Retrying.</p>}
+        </details>
     </Panel>;
+}
+
+function ResearchResults({ request, catalog, openBacktest }) {
+    const [ranking, loadRanking] = useRequest();
+    return <div className="space-y-5">
+        <p className="text-sm font-semibold text-foreground/70" role="status">Research for {request.symbol} · Up to {request.years} years</p>
+        <PanelRequest title="Price trends" endpoint="trend" request={request} component={Trend} />
+        <PanelRequest title="Market Behaviour" endpoint="regimes" request={request} component={MarketBehaviour}
+            contentProps={{ historicalEvidence: ranking.data?.regimeEvidence, evidenceLoading: ranking.loading,
+                evidenceError: ranking.error, catalog }} />
+        <PanelRequest title="Similar periods in history" endpoint="patterns" request={request} component={Patterns} />
+        <StrategyIntelligence request={request} catalog={catalog} openBacktest={openBacktest} state={ranking} load={loadRanking} />
+    </div>;
 }
 
 export default function UnifiedDashboard({ openBacktest, catalog }) {
@@ -101,28 +120,17 @@ export default function UnifiedDashboard({ openBacktest, catalog }) {
         <Panel title="Unified stock research">
             <form className="grid items-end gap-3 sm:grid-cols-3" onSubmit={event => {
                 event.preventDefault();
-                setRequest({ symbol: symbol.trim().toUpperCase(), years });
+                setRequest(previous => ({ symbol: symbol.trim().toUpperCase(), years, revision: (previous?.revision ?? 0) + 1 }));
             }}>
-                <Field label="Research stock"><input className={fieldClass} value={symbol} required maxLength={28} onChange={e => setSymbol(e.target.value)} /></Field>
-                <Field label="Research period"><select className={fieldClass} value={years} onChange={e => setYears(Number(e.target.value))}>
+                <Field label="Stock symbol"><input className={fieldClass} value={symbol} required maxLength={28} onChange={e => setSymbol(e.target.value)} /></Field>
+                <Field label="History window"><select className={fieldClass} value={years} onChange={e => setYears(Number(e.target.value))}>
                     <option value={5}>5 years</option><option value={10}>10 years</option>
                 </select></Field>
                 <button className={primaryClass}>Run unified research</button>
             </form>
-            <p className="text-sm text-foreground/70">NSE symbols use .NS and BSE symbols use .BO. Each panel reports its own data coverage.</p>
+            <p className="text-sm text-foreground/70">See how the price has moved, find similar periods and compare strategies after costs. Use .NS for NSE and .BO for BSE.</p>
         </Panel>
-        {request && <div key={JSON.stringify(request)} className="space-y-5">
-            <PanelRequest title="Technical trend analysis" endpoint="trend" request={request} component={Trend} />
-            <PanelRequest title="Historical pattern intelligence" endpoint="patterns" request={request} component={Patterns} />
-            <PanelRequest title="Market regime detection" endpoint="regimes" request={request} component={Regimes} />
-            <StrategyIntelligence request={request} catalog={catalog} openBacktest={openBacktest} />
-            <Panel title="Methodology">
-                <details><summary className="cursor-pointer font-semibold">How this dashboard uses historical evidence</summary>
-                    <p className="text-sm">Trend scores use observed indicators. Pattern matches use past observations with completed outcomes.
-                        Regime clusters describe price and volatility. Strategy models estimate costed 21-session returns only after chronological
-                        validation. Cash is included as an alternative. The dashboard never places an order.</p>
-                </details>
-            </Panel>
-        </div>}
+        {request && <ResearchResults key={request.revision} request={{ symbol: request.symbol, years: request.years }}
+            catalog={catalog} openBacktest={openBacktest} />}
     </div>;
 }

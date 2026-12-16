@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import FundamentalsOverview from '../components/stocks/FundamentalsOverview';
-import DirectionResearch from '../components/ml/DirectionResearch';
 import Backtesting from '../components/backtesting/Backtesting';
 import HistoricalPanel from '../components/intelligence/HistoricalPanel';
 import RulesPanel from '../components/intelligence/RulesPanel';
@@ -9,12 +9,15 @@ import { api, buttonClass, Field, fieldClass, Panel, primaryClass, useRequest } 
 
 const UnifiedDashboard = React.lazy(() => import('../components/intelligence/unified/UnifiedDashboard'));
 const MlAnalysis = React.lazy(() => import('../components/ml/MlModes'));
+const DirectionResearch = React.lazy(() => import('../components/ml/DirectionResearch'));
 
 const periods = { '1m': '1 month', '3m': '3 months', '6m': '6 months', '1y': '1 year', '2y': '2 years', '5y': '5 years', custom: 'Custom dates' };
 const numberFields = values => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '')
     .map(([key, value]) => [key, Number(value)]));
 
 export default function Intelligence() {
+    const [searchParams] = useSearchParams();
+    const experimentalDirection = searchParams.get('experiment') === 'direction';
     const [section, setSection] = useState('unified');
     const [backtestPreset, setBacktestPreset] = useState(null);
     const [backtestOpened, setBacktestOpened] = useState(false);
@@ -92,7 +95,7 @@ export default function Intelligence() {
                 <button type="button" aria-pressed={section === 'backtesting'} className={section === 'backtesting' ? primaryClass : buttonClass}
                     onClick={() => { setBacktestOpened(true); setSection('backtesting'); }}>Backtesting</button>
                 <button type="button" aria-pressed={section === 'ml'} className={section === 'ml' ? primaryClass : buttonClass}
-                    onClick={() => { setMlOpened(true); setSection('ml'); }}>ML Analysis</button>
+                    onClick={() => { setMlOpened(true); setSection('ml'); }}>Advanced ML</button>
             </nav>
             <div hidden={section !== 'unified'}>
                 <React.Suspense fallback={<p role="status">Loading unified intelligence…</p>}>
@@ -138,10 +141,12 @@ export default function Intelligence() {
                             selected={selection} setSelected={setSelection} parameters={parameters} setParameters={setParameters}
                             state={strategy} retry={() => retry('strategy')} apply={() => applyStrategy(request)} canApply={Boolean(request)} />
                     </div>
-                    {request?.period && <DirectionResearch
+                    {experimentalDirection && request?.period && <React.Suspense fallback={<p role="status">Loading the direction experiment…</p>}>
+                        <DirectionResearch
                         key={JSON.stringify([request, selection, parameters, fundamentals, previousFundamentals])}
                         symbol={request.symbol} period={request.period} strategy={{ id: selection, parameters: numberFields(parameters) }}
-                        fundamentals={numberFields(fundamentals)} previousFundamentals={numberFields(previousFundamentals)} />}
+                        fundamentals={numberFields(fundamentals)} previousFundamentals={numberFields(previousFundamentals)} />
+                    </React.Suspense>}
                     <HistoricalPanel state={history} retry={() => retry('historical')} />
                 </div>
             </div>
@@ -151,7 +156,8 @@ export default function Intelligence() {
             </div>}
             {mlOpened && <div hidden={section !== 'ml'}>
                 <React.Suspense fallback={<p role="status">Loading ML analysis…</p>}>
-                    <MlAnalysis symbol={symbol} strategyId={selection} reloadRules={() => get(loadSaved, '/rules')} />
+                    <MlAnalysis experimentalDirection={experimentalDirection} symbol={symbol} strategyId={selection}
+                        reloadRules={() => get(loadSaved, '/rules')} />
                 </React.Suspense>
             </div>}
         </div>
