@@ -1,8 +1,8 @@
 # ML strategy outcome analysis
 
-The default ML Analysis mode trains stock direction models from daily Yahoo observations. Use **Trade Outcome Analysis** for the saved-backtest workflow described here. [Daily stock direction method and results](DIRECTION_ML.md)
+Advanced ML opens Trade Outcome Analysis for the saved-backtest workflow described here. The separate direction experiment is available through the opt-in URL in the [direction guide](DIRECTION_ML.md).
 
-Open **Stock Intelligence → ML Analysis** and choose a saved execution profile. The analysis describes historical completed trades and, when a model clears validation and the current profile qualifies, estimates the probability that an eligible entry would have a positive net outcome under the recorded historical simulation policy.
+Open **Stock Intelligence → Advanced ML** and choose a saved execution profile. The analysis describes historical completed trades and, when a model clears validation and the current profile qualifies, estimates the probability that an eligible entry would have a positive net outcome under the recorded historical simulation policy.
 
 ## Architecture and local setup
 
@@ -34,7 +34,7 @@ Start FastAPI with:
 ml_service/.venv/bin/python -m uvicorn ml_service.app:app --host 127.0.0.1 --port 8000
 ```
 
-Start Express and Vite through their existing commands with the above configuration. Sign in and create the desired backtests. In ML Analysis, choose up to 16 runs under **Training**, validate the dataset, then start training. The service reports insufficient data when the usable cohort is too small. One job runs per Python process, with at most four starts per hour per trainer and at least one minute between starts. Run one worker for the local service. Completed models and recent job statuses survive restart. An interrupted job is marked as such and can be submitted again. Registry and job storage use the same private directory.
+Start Express and Vite through their existing commands with the above configuration. Sign in and create the desired backtests. In Advanced ML, choose up to 16 runs under **Training**, validate the dataset, then start training. The service reports insufficient data when the usable cohort is too small. One job runs per Python process, with at most four starts per hour per trainer and at least one minute between starts. Run one worker for the local service. Completed models and recent job statuses survive restart. An interrupted job is marked as such and can be submitted again. Registry and job storage use the same private directory.
 
 ## Contract and feature schema
 

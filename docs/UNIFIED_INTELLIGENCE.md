@@ -16,7 +16,15 @@ Core features include 1-, 5-, 21- and 63-session returns, normalized RSI and MAC
 
 The interface compares match outcomes with the full eligible historical pool for 1, 5 and 21 sessions. The chronological benchmark compares the mean neighbour return with the historical pool mean on up to 12 pre-spaced late-history anchors. It reports mean absolute error on mature outcomes. These sample frequencies have no probability calibration. A return observation may count in the unconditional baseline even if it overlaps another observation, so sample sizes and independence differ between the two groups.
 
-## Market regimes
+## Market Behaviour
+
+The main panel starts with the market condition and four readings from the most recent completed candle. Recent volatility annualizes the standard deviation of 20 daily returns. Trend strength uses the existing monthly trend score. Momentum is the 21-session return, and market structure shows where the close falls inside the preceding 21 closing prices. The historical distribution groups classifications by direction and volatility. The colour band above the candlesticks uses those same labels, with the condition shown when inspecting a session. Sessions without classifications leave gaps in the band.
+
+The strategy comparison uses completed, non-overlapping 21-session windows in the classified chronological tail that started with the same direction and volatility label as the latest session. It needs at least eight comparable windows and three active windows per strategy to show up to three results. Returns are net of simulated costs. Inactive windows count as zero in the average, and cash and costed buy-and-hold use the same sample. Sparse coverage produces an explicit insufficient-evidence state.
+
+PCA and validation scores are available under **Model Methodology & Validation**. The panel flags a silhouette below 0.25 or chronological stability below 0.50 as weak for interpretation, and marks unavailable checks separately. These are display thresholds. The clustering, training and publication criteria are the ones described below. [Silhouette interpretation](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.silhouette_score.html) · [Adjusted Rand score](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.adjusted_rand_score.html)
+
+### Market regime methodology
 
 K-Means uses four reproducibly seeded clusters. Features include momentum, SMA distance, MACD, volatility, ATR, volume, Bollinger width, drawdown and market structure. A standard scaler and K-Means fit only the initial 60% of calendar-index observations after filtering incomplete feature rows. The chronological tail is classified by that frozen model. Cluster descriptions come from inverse-scaled centroids. The mean of 21- and 63-session return and SMA distance determines bullish, bearish or sideways at thresholds ±1.8%. A separate high-volatility label requires at least 1.25 times the training median volatility. PCA fits on the same training data and provides display coordinates only. [Scikit-learn K-Means](https://scikit-learn.org/stable/modules/generated/sklearn.cluster.KMeans.html)
 
@@ -38,9 +46,9 @@ Predictive ranking requires validation MAE to match or improve on Random Forest.
 
 1. Start Express, React and the existing FastAPI service with the [ML setup](ML_ANALYSIS.md). Install the XGBoost requirements and OpenMP runtime for model training where required. Set training access in `ML_TRAINER_USER_IDS`. One FastAPI training slot is shared with the two advanced engines.
 2. Open **Unified intelligence**, select `POLYCAB.NS`, and run five years. Compare trend horizons. Choose a historical match and inspect its candlesticks, realized outcomes and benchmark errors.
-3. Inspect the current regime, cluster descriptions and transition markers. Compare silhouette with chronological stability and explain why the PCA view alone does not establish stability.
+3. Inspect Market Behaviour, the historical condition ribbon and the strategy comparison. Open Model Methodology & Validation to compare silhouette with chronological stability and inspect the PCA view.
 4. Train the strategy model. Compare validation and test benchmarks, and explain why the historical ranking remains visible if the predictive gate fails. Open a ranked strategy in the standard backtest form.
-5. Switch to **Stock analysis** for fundamentals and saved rules, or **ML Analysis** for the existing experimental direction and trade-outcome engines.
+5. Switch to **Stock analysis** for fundamentals and saved rules, or **Advanced ML** for Trade Outcome Analysis. The direction experiment has a separate opt-in URL described in the [direction guide](DIRECTION_ML.md).
 
 Express keeps a bounded five-minute in-memory cache of shared candles, features and computed strategy labels. It coalesces preparation and runs one internal label generation at a time. Model training runs in the existing background worker. Evaluation metadata, jobs and model versions are owner-scoped in private `ML_ARTIFACT_DIR/strategy-ranking/` and use the existing checksum and runtime checks. Identical datasets reuse their compatible saved model. Yahoo completion, the optional native XGBoost runtime and local artifacts are dependencies for their respective panels. Other panels report independently.
 
@@ -67,3 +75,17 @@ On 16 December 2026, the five requested NSE symbols were verified with genuine c
 Net figures are compounded from non-overlapping test windows under the fixed simulation policy. Positive results in one window, better results than buy-and-hold, and descriptive cluster scores do not demonstrate robust predictive advantage. Current provider revisions, few independent evaluation windows and changing market structure remain limitations.
 
 Disposable Chrome verification exercised trend controls, both chart panels, training and version reuse, the handoff to a populated RSI backtest form, fundamentals, advanced ML navigation and a 390 px viewport. The full backend suite passed 50 tests, the Python suite passed 23, and frontend lint and the production build passed. The build retains its existing entry-bundle size warning.
+
+### Market Behaviour presentation check
+
+The same five Yahoo stocks were checked after the dashboard refinement. Comparable windows and highest observed strategy averages are listed below. A positive historical average still describes a simulation on the matched windows.
+
+| Stock | Comparable 21-session windows | Highest shown strategy average | Buy-and-hold average |
+| --- | ---: | --- | ---: |
+| POLYCAB.NS | 11 | RSI +0.97% | +0.51% |
+| TCS.NS | 4 | Insufficient evidence | — |
+| INFY.NS | 13 | SMA Crossover −0.23% | −4.11% |
+| RELIANCE.NS | 12 | Bollinger Bands +1.07% | −0.08% |
+| HDFCBANK.NS | 22 | Fibonacci Retracement +0.72% | −0.34% |
+
+Cash averaged 0% by construction. It exceeded every displayed strategy average for INFY. All five stability scores were below the presentation threshold, and four of the five silhouette scores were below their presentation threshold. The research ranking continued to withhold estimates in the disposable verification accounts.
