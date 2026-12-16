@@ -1,5 +1,6 @@
 const YahooFinance = require('yahoo-finance2').default;
 const { ServiceError, withTimeout } = require('../intelligence/contracts');
+const { decodeAnnualStatements } = require('./yahooStatements');
 
 const quietLogger = Object.fromEntries(['info', 'debug', 'warn', 'error', 'dir', 'log'].map(key => [key, () => {}]));
 const yahoo = new YahooFinance({ logger: quietLogger });
@@ -10,7 +11,7 @@ const pending = new Map();
 
 async function safeFetch(url, options) {
     const response = await fetch(url, options);
-    if (!response.ok && /^\/v\d+\/finance\//.test(new URL(url).pathname)) {
+    if (!response.ok && /^(?:\/v\d+\/finance\/|\/ws\/fundamentals-timeseries\/)/.test(new URL(url).pathname)) {
         await response.body?.cancel().catch(() => {});
         throw Object.assign(new Error('Yahoo Finance request failed.'), { status: response.status });
     }
@@ -19,7 +20,29 @@ async function safeFetch(url, options) {
 
 const options = signal => ({ fetch: safeFetch, fetchOptions: { signal } });
 const chart = (symbol, query, signal) => yahoo.chart(symbol, query, options(signal));
-const quoteSummary = (symbol, query, signal) => yahoo.quoteSummary(symbol, query, options(signal));
+const quoteSummary = (symbol, query, signal) => yahoo.quoteSummary(symbol, query, {
+    ...options(signal), validateResult: false
+});
+
+async function annualStatements(symbol, period1, signal) {
+    let statements;
+    try {
+        await yahoo.fundamentalsTimeSeries(symbol, { period1, module: 'all', type: 'annual' }, {
+            ...options(signal), validateResult: false,
+            async fetch(url, config) {
+                const response = await safeFetch(url, config);
+                if (new URL(url).pathname.includes('/fundamentals-timeseries/')) {
+                    statements = decodeAnnualStatements(await response.clone().json());
+                }
+                return response;
+            }
+        });
+    } catch (error) {
+        if (!statements) throw error;
+    }
+    if (!statements) throw new Error('Yahoo Finance returned no annual statement response.');
+    return statements;
+}
 
 const price = value => Number.isFinite(value) && value > 0 ? value : null;
 const metric = value => Number.isFinite(value) ? value : null;
@@ -77,4 +100,4 @@ async function search(query) {
     }), 3500);
 }
 
-module.exports = { chart, quoteSummary, getQuote, executablePrice, search };
+module.exports = { chart, quoteSummary, annualStatements, getQuote, executablePrice, search };

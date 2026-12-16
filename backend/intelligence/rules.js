@@ -1,13 +1,16 @@
 const { VERSION, ServiceError, invalid, isRecord, finite, normalizeSymbol } = require('./contracts');
 const { crossing } = require('./indicators');
+const { definitions } = require('./fundamentals');
 
+const fundamentalLabels = { ROI: 'ROI (%) — supplied', ...Object.fromEntries(Object.entries(definitions).map(([key, [name, unit]]) => [
+    key, name + ({ percent: ' (%)', money: ' (reported currency units)', perShare: ' (reported currency per share)', ratio: ' (ratio)' }[unit])
+])) };
 const indicators = {
-    ROI: 'ROI (%)', PE: 'P/E', PB: 'P/B', ROE: 'ROE (%)', ROCE: 'ROCE (%)', EPS: 'EPS',
-    REVENUE_GROWTH: 'Revenue Growth (%)', DEBT_TO_EQUITY: 'Debt-to-Equity (ratio)',
+    ...fundamentalLabels,
     RSI: 'RSI 14', SMA: 'SMA 20', EMA: 'EMA 12', MACD: 'MACD 12/26 line',
     VOLUME: 'Volume', DAILY_CHANGE: 'Daily Percentage Change (%)'
 };
-const fundamentalKeys = Object.keys(indicators).slice(0, 8);
+const fundamentalKeys = Object.keys(fundamentalLabels);
 const operators = {
     GT: 'Greater than', LT: 'Less than', EQ: 'Equal to', GTE: 'Greater than or equal to',
     LTE: 'Less than or equal to', CROSSES_ABOVE: 'Crosses above', CROSSES_BELOW: 'Crosses below'
@@ -142,7 +145,7 @@ function createRulesService(repository) {
 }
 
 function ruleMetadata() {
-    return { contractVersion: VERSION, indicators: { ...indicators }, operators: { ...operators }, actions: [...actions] };
+    return { contractVersion: VERSION, indicators: { ...indicators }, fundamentalKeys: [...fundamentalKeys], operators: { ...operators }, actions: [...actions] };
 }
 
 module.exports = { createRulesService, ruleMetadata, fundamentalKeys, ruleDefinition, featureValues };

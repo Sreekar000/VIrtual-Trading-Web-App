@@ -20,7 +20,7 @@ const historical = createHistoricalService({ chart: market.chart, persistence: p
 const rules = createRulesService(IntelligenceRule);
 const router = createIntelligenceRouter({
     auth, historical, strategy, rules,
-    fundamentals: createFundamentalsProvider(market.quoteSummary)
+    fundamentals: createFundamentalsProvider(market)
 });
 
 const repository = createRepository(backtestModels);

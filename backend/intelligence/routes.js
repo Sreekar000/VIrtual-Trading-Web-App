@@ -27,6 +27,7 @@ function createIntelligenceRouter({ auth, historical, strategy, rules, fundament
     const analyze = createAnalysis({ historical, strategy, rules, fundamentals });
 
     router.get('/historical/:symbol', auth, json(req => historical.get({ ...req.query, symbol: req.params.symbol })));
+    router.get('/fundamentals/:symbol', auth, json(req => fundamentals.get(req.params.symbol)));
 
     router.get('/strategies', auth, json(() => ({ contractVersion: VERSION, strategies: strategy.listStrategies() })));
     router.post('/strategies/execute', auth, json(req => strategy.executeStrategy(body(req))));

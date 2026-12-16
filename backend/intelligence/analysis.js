@@ -50,7 +50,7 @@ function createAnalysis({ historical, rules, strategy, fundamentals, now = Date.
                 ? rules.list(userId) : rules.get(userId, ruleId).then(rule => [rule]), 4000);
             const needsProvider = from === undefined && selected.some(rule => rule.enabled
                 && rule.conditions.some(({ indicator }) => fundamentalKeys.includes(indicator)
-                    && !['ROI', 'ROCE'].includes(indicator) && !Object.hasOwn(supplied, indicator)));
+                    && indicator !== 'ROI' && !Object.hasOwn(supplied, indicator)));
             const fundamentalsResult = needsProvider ? capture(() => fundamentals.get(query.symbol)) : null;
             const usesTechnical = selected.some(rule => rule.enabled
                 && rule.conditions.some(({ indicator }) => !fundamentalKeys.includes(indicator)));
@@ -59,21 +59,25 @@ function createAnalysis({ historical, rules, strategy, fundamentals, now = Date.
             const usable = historicalData?.dataStatus === 'VALID' && historicalData.freshness !== 'STALE';
             const technical = technicalFeatures(usable ? historicalData.candles : []);
             const provider = await fundamentalsResult;
+            const metrics = provider?.data?.metrics ?? {};
+            const currentMetrics = Object.fromEntries(Object.entries(metrics).map(([key, metric]) => [key, metric.value]));
             const evaluated = rules.evaluate(selected, {
                 symbol: query.symbol,
-                current: { ...technical.current, ...provider?.data, ...supplied },
+                current: { ...technical.current, ...currentMetrics, ...supplied },
                 previous: { ...technical.previous, ...previousSupplied }
             });
             return {
                 ...evaluated,
                 technicalAsOf: historicalResult?.data?.candles.at(-1)?.date ?? null,
                 historicalStatus: historicalResult?.data?.dataStatus ?? historicalResult?.status ?? 'SKIPPED',
-                fundamentalsStatus: provider?.status ?? 'SKIPPED',
+                fundamentalsStatus: provider?.data?.status ?? provider?.status ?? 'SKIPPED',
                 fundamentalsSources: Object.fromEntries(fundamentalKeys.flatMap(key => {
                     if (Object.hasOwn(supplied, key)) return [[key, 'User supplied']];
-                    return finite(provider?.data?.[key]) ? [[key, 'Yahoo Finance current snapshot']] : [];
+                    const metric = metrics[key];
+                    return finite(metric?.value) ? [[key, [metric.source, metric.period, metric.currency].filter(Boolean).join(' · ')]] : [];
                 })),
                 warnings: [historicalResult?.error?.message, provider?.error?.message,
+                    provider?.data?.status === 'UNAVAILABLE' ? 'Yahoo Finance fundamentals are currently unavailable.' : null,
                     historicalData?.dataStatus === 'PARTIAL' ? 'Technical values are unavailable because the candle series is incomplete.' : null,
                     historicalData?.freshness === 'STALE' ? 'Technical values are unavailable because the candle series has a trailing coverage gap.' : null
                 ].filter(Boolean)

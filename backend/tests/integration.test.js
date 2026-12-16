@@ -265,8 +265,10 @@ test('maps current fundamentals and preserves unavailable values', () => {
     const snapshot = mapFundamentals({
         summaryDetail: { trailingPE: 18 },
         defaultKeyStatistics: { priceToBook: 2, trailingEps: 4 },
-        financialData: { returnOnEquity: 0.25, revenueGrowth: -0.05, debtToEquity: 25 }
+        financialData: { returnOnEquity: 0.25, revenueGrowth: -0.05, debtToEquity: 25 },
+        price: { currency: 'INR' }
     });
-    assert.deepEqual(snapshot, { PE: 18, ROE: 25, PB: 2, EPS: 4, REVENUE_GROWTH: -5, DEBT_TO_EQUITY: 0.25 });
+    assert.deepEqual(Object.fromEntries(Object.entries(snapshot).filter(([, value]) => value !== null)),
+        { PE: 18, ROE: 25, PB: 2, EPS: 4, REVENUE_GROWTH: -5, DEBT_TO_EQUITY: 0.25 });
     assert.equal(mapFundamentals({}).PE, null);
 });
