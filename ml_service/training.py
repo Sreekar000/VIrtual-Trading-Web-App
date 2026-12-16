@@ -99,13 +99,13 @@ def walk_forward(rows, history, name, constructor):
     return folds
 
 
-def heldout_importance(model, inputs, labels):
+def heldout_importance(model, inputs, labels, feature_names=FEATURES):
     perm = permutation_importance(model, inputs, labels, scoring="neg_brier_score", n_repeats=8,
                                   random_state=SEED, n_jobs=1)
-    transformed = model[0].get_feature_names_out(FEATURES)
+    transformed = model[0].get_feature_names_out(feature_names)
     final = model[-1]
     native = dict(zip(transformed, final.feature_importances_)) if hasattr(final, "feature_importances_") else {}
-    ordered = sorted(zip(FEATURES, perm.importances_mean, perm.importances_std),
+    ordered = sorted(zip(feature_names, perm.importances_mean, perm.importances_std),
                      key=lambda values: values[1], reverse=True)
     return [{"feature": feature, "brierIncrease": float(avg), "std": float(std),
              "nativeImportance": float(native[feature]) if feature in native else None}

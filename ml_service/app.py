@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 import hmac
 import logging
 import os
@@ -18,6 +18,9 @@ from .inference import analyze
 from .jobs import JobJournal
 from .registry import ArtifactError, OWNER, Registry
 from .training import train
+from .direction.api import attach_direction
+from .direction.training import train as train_direction
+from .direction.data import FEATURES as DIRECTION_FEATURES, SCHEMA as DIRECTION_SCHEMA
 
 logger = logging.getLogger("stock_ml")
 
@@ -27,15 +30,17 @@ def failure(status, code, message):
 
 
 class Jobs:
-    def __init__(self, registry):
+    def __init__(self, registry, gate=None, training=None):
         self.registry = registry
         self.lock = Lock()
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stock-ml")
         self.jobs = {}
         self.journal = JobJournal(registry.root)
         self.running = False
+        self.gate = gate or BoundedSemaphore()
+        self.training = training or (lambda payload, _progress: train(payload))
 
-    def start(self, owner, payload):
+    def start(self, owner, payload, context=None):
         with self.lock:
             now = time.time()
             previous = []
@@ -48,15 +53,18 @@ class Jobs:
                     previous.append(started_at)
             if len(previous) >= 4 or (previous and now - max(previous) < 60):
                 raise failure(429, "TRAINING_RATE_LIMIT", "Training is limited to four runs per hour, at least a minute apart.")
-            if self.running:
+            if self.running or not self.gate.acquire(blocking=False):
                 raise failure(503, "TRAINING_BUSY", "A training job is already running.")
             if len(self.jobs) >= 100:
                 del self.jobs[next(iter(self.jobs))]
             job_id = uuid.uuid4().hex
             state = {"jobId": job_id, "status": "RUNNING", "startedAt": datetime.now(timezone.utc).isoformat()}
+            if context:
+                state.update(context, stage="QUEUED")
             try:
                 self.journal.write(owner, state)
             except OSError:
+                self.gate.release()
                 raise failure(503, "ML_STORAGE_UNAVAILABLE", "Training storage is unavailable.") from None
             self.jobs[job_id] = (owner, state)
             self.running = True
@@ -64,8 +72,12 @@ class Jobs:
             return dict(state)
 
     def _run(self, owner, job_id, payload):
+        def progress(stage):
+            with self.lock:
+                self.jobs[job_id][1]["stage"] = stage
+
         try:
-            result = self.registry.publish(owner, train(payload), job_id=job_id)
+            result = self.registry.publish(owner, self.training(payload, progress), job_id=job_id)
             state = {"status": "COMPLETED", "modelVersion": result["modelVersion"],
                      "validationStatus": result["validationStatus"], "dataset": result["dataset"]}
         except InsufficientData as error:
@@ -84,6 +96,7 @@ class Jobs:
                 logger.error("training_status_write_failed job=%s type=%s", job_id, type(error).__name__)
             finally:
                 self.running = False
+                self.gate.release()
 
     def status(self, owner, job_id):
         with self.lock:
@@ -112,7 +125,10 @@ def create_app(token=None, artifact_dir=None):
     token = os.environ.get("ML_SERVICE_TOKEN", "") if token is None else token
     root = artifact_dir or os.environ.get("ML_ARTIFACT_DIR") or Path(__file__).with_name("artifacts")
     registry = Registry(root)
-    jobs = Jobs(registry)
+    gate = BoundedSemaphore()
+    jobs = Jobs(registry, gate)
+    direction = Registry(Path(root) / "direction", schema=DIRECTION_SCHEMA, features=DIRECTION_FEATURES, prefix="d1")
+    direction_jobs = Jobs(direction, gate, train_direction)
     app = FastAPI(title="Stock strategy outcome analysis", docs_url=None, redoc_url=None, openapi_url=None)
 
     def owner(authorization: str = Header(default=""), x_ml_owner: str = Header(default="")):
@@ -179,6 +195,7 @@ def create_app(token=None, artifact_dir=None):
     def inference(payload: dict, user=Depends(owner)):
         return analyze(registry, user, payload)
 
+    attach_direction(app, owner, failure, direction, direction_jobs)
     return app
 
 

@@ -15,12 +15,15 @@ const { createBacktestRouter } = require('../backtesting/routes');
 const backtestModels = require('../models/Backtest');
 const { createMlClient } = require('../ml/client');
 const { createMlRouter } = require('../ml/routes');
+const { createDirectionRouter } = require('../ml/direction');
+const { createAnalysis } = require('./analysis');
 
 const historical = createHistoricalService({ chart: market.chart, persistence: persistentHistory(HistoricalCache) });
 const rules = createRulesService(IntelligenceRule);
+const fundamentals = createFundamentalsProvider(market);
 const router = createIntelligenceRouter({
     auth, historical, strategy, rules,
-    fundamentals: createFundamentalsProvider(market)
+    fundamentals
 });
 
 const repository = createRepository(backtestModels);
@@ -37,5 +40,8 @@ const service = createBacktestingService({
 router.use('/backtests', createBacktestRouter({ auth, service, repository }));
 const client = createMlClient({ url: process.env.ML_SERVICE_URL, token: process.env.ML_SERVICE_TOKEN });
 const trainers = new Set((process.env.ML_TRAINER_USER_IDS ?? '').split(',').map(value => value.trim()).filter(Boolean));
+router.use('/ml/direction', createDirectionRouter({ auth, client, repository, trainers,
+    historical: createHistoricalService({ chart: market.chart, adjusted: true, timeoutMs: 4500 }),
+    analyze: createAnalysis({ historical, rules, strategy, fundamentals }) }));
 router.use('/ml', createMlRouter({ auth, client, repository, historical, strategy, rules, technicalFeatures, trainers }));
 module.exports = router;

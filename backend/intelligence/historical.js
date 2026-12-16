@@ -9,7 +9,7 @@ const CACHE_LIMIT = 128;
 const CACHE_VERSION = 'daily-2';
 const REQUEST_LIMIT = 16;
 
-function historicalQuery(input, now = Date.now()) {
+function historicalQuery(input, now = Date.now(), maxDays = PERIODS['5y']) {
     const symbol = normalizeSymbol(input.symbol);
     const { interval = '1d', period, from, to } = input;
     if (interval !== '1d') throw invalid('The supported interval is 1d.');
@@ -21,8 +21,8 @@ function historicalQuery(input, now = Date.now()) {
     const yesterday = exchangeDate(now - DAY);
     if (from !== undefined || to !== undefined) {
         if (!dateOnly(from) || !dateOnly(to) || from > to || to >= today
-            || Date.parse(to) - Date.parse(from) >= PERIODS['5y'] * DAY) {
-            throw invalid('Choose a valid inclusive date range of up to five years ending before today (IST).');
+            || Date.parse(to) - Date.parse(from) >= maxDays * DAY) {
+            throw invalid('Choose a valid inclusive date range within the supported limit ending before today (IST).');
         }
         return { symbol, interval, from, to };
     }
@@ -52,7 +52,7 @@ function splitDates(events, from, to) {
     return [...new Set(dates)].sort();
 }
 
-function normalizeCandles(rows, { from, to }) {
+function normalizeCandles(rows, { from, to }, adjusted = false) {
     const byDate = new Map();
     const invalidDates = new Set();
     let invalidRows = 0;
@@ -63,7 +63,7 @@ function normalizeCandles(rows, { from, to }) {
         if (date && (date < from || date > to)) continue;
         const { open, high, low, close, volume } = row ?? {};
         const candle = { date, open, high, low, close, volume };
-        if (!validCandle(candle)) {
+        if (!validCandle(candle) || (adjusted && (!Number.isFinite(row.adjclose) || row.adjclose <= 0))) {
             invalidRows++;
             if (date) invalidDates.add(date);
             continue;
@@ -72,7 +72,8 @@ function normalizeCandles(rows, { from, to }) {
             duplicateRows++;
             continue;
         }
-        byDate.set(date, { ...candle, timestamp: new Date(timestamp).toISOString() });
+        byDate.set(date, { ...candle, timestamp: new Date(timestamp).toISOString(),
+            ...(adjusted ? { adjustedClose: row.adjclose } : {}) });
     }
     const candles = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
     const possibleMissingDates = [];
@@ -120,7 +121,7 @@ function validCache(row, query, now) {
             item.date <= query.to && (index === 0 || item.date > list[index - 1].date));
 }
 
-function createHistoricalService({ chart, persistence, now = Date.now, ttlMs = 300_000, timeoutMs = 3500 }) {
+function createHistoricalService({ chart, persistence, now = Date.now, ttlMs = 300_000, timeoutMs = 3500, adjusted = false }) {
     const cache = new Map();
     const pending = new Map();
 
@@ -151,11 +152,11 @@ function createHistoricalService({ chart, persistence, now = Date.now, ttlMs = 3
         if (!Array.isArray(result?.quotes)) {
             throw new ServiceError(502, 'PROVIDER_UNAVAILABLE', 'Yahoo Finance returned an invalid chart response.');
         }
-        const { candles, quality } = normalizeCandles(result.quotes, query);
+        const { candles, quality } = normalizeCandles(result.quotes, query, adjusted);
         const latestCandle = candles.at(-1)?.date ?? null;
         const trailingWeekdays = latestCandle ? quality.possibleMissingDates.filter(date => date > latestCandle).length : null;
         return {
-            contractVersion: VERSION, ...query, source: SOURCE, priceBasis: 'PROVIDER_OHLC',
+            contractVersion: VERSION, ...query, source: SOURCE, priceBasis: adjusted ? 'YAHOO_ADJUSTED_CLOSE' : 'PROVIDER_OHLC',
             vintage: 'UNVERIFIED', latestCandle, trailingWeekdays,
             freshness: !latestCandle ? 'UNAVAILABLE' : trailingWeekdays >= 2 ? 'STALE' : trailingWeekdays ? 'UNCONFIRMED' : 'COVERED',
             currency: result.meta?.currency ?? null, retrievedAt: new Date(now()).toISOString(),
@@ -199,7 +200,7 @@ function createHistoricalService({ chart, persistence, now = Date.now, ttlMs = 3
     }
 
     async function get(input) {
-        const query = historicalQuery(input, now());
+        const query = historicalQuery(input, now(), adjusted ? 3660 : undefined);
         const key = keyFor(query);
         const cached = cache.get(key);
         if (cached?.expiresAt > now()) return structuredClone(cached.data);
@@ -214,7 +215,7 @@ function createHistoricalService({ chart, persistence, now = Date.now, ttlMs = 3
     }
 
     async function invalidate(input) {
-        const key = keyFor(historicalQuery(input, now()));
+        const key = keyFor(historicalQuery(input, now(), adjusted ? 3660 : undefined));
         await pending.get(key)?.catch(() => {});
         cache.delete(key);
         await persistence?.remove(key);

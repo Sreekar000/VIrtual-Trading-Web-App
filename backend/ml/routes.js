@@ -118,4 +118,4 @@ function createMlRouter({ auth, client, repository, historical, strategy, rules,
     return router;
 }
 
-module.exports = { createMlRouter };
+module.exports = { createMlRouter, json };
