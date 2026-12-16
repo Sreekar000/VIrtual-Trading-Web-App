@@ -2,14 +2,16 @@ from copy import deepcopy
 from pathlib import Path
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 import numpy as np
 
 from test_unified_patterns import sample
 from ml_service.registry import Registry, ArtifactError
 from ml_service.training import TrainingResult
 from ml_service.unified.data import market
-from ml_service.unified.ranking import (FEATURES, SCHEMA, STRATEGIES, evidence, independent, inputs, label_groups,
-                                        ranking, split_groups, top_hit, train)
+from ml_service.unified.ranking import (FEATURES, SCHEMA, STRATEGIES, Group, evidence, independent, inputs, label_groups,
+                                        ranking, regime_strategy_evidence, split_groups, top_hit, train)
 
 
 def fixture():
@@ -26,6 +28,27 @@ def fixture():
 
 
 class RankingTests(unittest.TestCase):
+    def test_regime_evidence_uses_finished_windows_with_matching_direction_and_volatility(self):
+        data = market(sample(800))
+        eligible = [455, *range(500, 676, 25)]
+        anchors = sorted([*eligible, 435, 460, 475, 778])
+        groups = [Group(anchor, ({"net": 1, "trades": 1}, {"net": -1, "trades": 1},
+                                 *({"net": 0, "trades": 0},) * 8), anchor / 100)
+                  for anchor in anchors]
+        model = SimpleNamespace(labels=[("Bullish trend", "Typical or low volatility"),
+                                       ("Bullish trend", "High volatility")])
+        classified = [anchor for anchor in anchors if anchor != 435] + [799]
+        classes = [int(anchor == 475) for anchor in classified]
+        with patch("ml_service.unified.ranking.classify_holdout", return_value=(model, [], classified, classes)):
+            report = regime_strategy_evidence(data, groups)
+            self.assertEqual(report["status"], "AVAILABLE")
+            self.assertEqual(report["windows"], len(eligible))
+            self.assertAlmostEqual(report["buyHoldMean"], np.mean(eligible) / 100)
+            self.assertEqual([row["strategyId"] for row in report["strategies"]], list(STRATEGIES[:2]))
+            self.assertEqual([row["meanNet"] for row in report["strategies"]], [1, -1])
+            self.assertEqual([row["positiveWindows"] for row in report["strategies"]], [len(eligible), 0])
+            self.assertEqual(regime_strategy_evidence(data, groups[:4])["strategies"], [])
+
     def test_group_purge_and_features_ignore_labels_whose_windows_are_open(self):
         payload = fixture()
         data = market(payload)

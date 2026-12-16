@@ -69,27 +69,50 @@ def past_contexts(data, anchors):
             yield model.labels[cluster]
 
 
-def regime_report(data):
-    as_of = data.dates[-1].isoformat()
-    base = {"status": "INSUFFICIENT_DATA", "symbol": data.symbol, "asOf": as_of}
+def classify_holdout(data):
+    """Fit the display regime model once on the early sample and classify its chronological tail."""
     values = data.features[:, COLUMNS]
     eligible = np.flatnonzero(np.isfinite(values).all(axis=1))
-    training_end, stability_end = int(len(values) * .60), int(len(values) * .80)
+    training_end = int(len(values) * .60)
     past = eligible[eligible < training_end]
     later = eligible[eligible >= training_end]
     if len(later) < 25 or later[-1] != len(values) - 1:
-        return base
+        return None
     model = fit(values[past])
     if model is None:
+        return None
+    return model, past, later, model.predict(values[later])
+
+
+def behaviour(features):
+    def observed(name, transform):
+        value = features[FEATURES.index(name)]
+        return float(transform(value)) if np.isfinite(value) else None
+
+    return {"annualizedVolatility": observed("volatility20", lambda value: value * np.sqrt(252) * 100),
+            "trendScore": observed("trend1m", lambda value: value * 100),
+            "momentumPercent": observed("return21", lambda value: value * 100),
+            "rangePositionPercent": observed("market_structure", lambda value: (value + 1) * 50),
+            "smaDistancePercent": observed("sma20_distance", lambda value: value * 100)}
+
+
+def regime_report(data):
+    as_of = data.dates[-1].isoformat()
+    base = {"status": "INSUFFICIENT_DATA", "symbol": data.symbol, "asOf": as_of,
+            "behaviour": behaviour(data.features[-1])}
+    classified = classify_holdout(data)
+    if classified is None:
         return base
-    classifications = model.predict(values[later])
+    model, past, later, classifications = classified
+    values = data.features[:, COLUMNS]
+    stability_end = int(len(values) * .80)
     standardized = model.scaler.transform(values[later])
     pca = PCA(n_components=2).fit(model.scaler.transform(values[past]))
     points = pca.transform(standardized)
     active = int(classifications[-1])
     holdout = len(later) > len(set(classifications)) > 1
-    comparison = eligible[(eligible >= training_end) & (eligible < stability_end)]
-    final = eligible[eligible >= stability_end]
+    comparison = later[later < stability_end]
+    final = later[later >= stability_end]
     comparison_model = fit(values[comparison])
     stability = (float(adjusted_rand_score(model.predict(values[final]), comparison_model.predict(values[final])))
                  if comparison_model is not None and len(final) >= 25 else None)

@@ -17,7 +17,7 @@ from ..training import TrainingResult
 from ..registry import ArtifactError
 from .data import FEATURES as TECHNICAL, market
 from .patterns import matches
-from .regimes import past_contexts
+from .regimes import classify_holdout, past_contexts
 
 SCHEMA = "strategy-ranking-1"
 HORIZON = 21
@@ -86,6 +86,39 @@ def independent(groups):
             chosen.append(index)
             through = group.anchor + HORIZON
     return np.asarray(chosen, dtype=int)
+
+
+def regime_strategy_evidence(data, groups):
+    """Compare completed, non-overlapping windows that started under today's display regime."""
+    result = {"status": "INSUFFICIENT_DATA", "trend": None, "volatility": None, "windows": 0,
+              "horizon": HORIZON, "minWindows": 8, "minActive": 3, "buyHoldMean": None,
+              "cashMean": 0, "strategies": []}
+    classified = classify_holdout(data)
+    if classified is None:
+        return result
+    model, _, later, classes = classified
+    description = model.labels[classes[-1]]
+    matches = {anchor for anchor, cluster in zip(later, classes) if model.labels[cluster] == description}
+    latest = len(data.dates) - 1
+    matching = [group for group in groups if group.anchor in matches and group.anchor + HORIZON < latest]
+    paired = [matching[index] for index in independent(matching)]
+    result.update(trend=description[0], volatility=description[1], windows=len(paired))
+    if len(paired) < result["minWindows"]:
+        return result
+    strategies = []
+    for index, key in enumerate(STRATEGIES):
+        outcomes = [window.outcomes[index] for window in paired]
+        active = sum(item["trades"] > 0 for item in outcomes)
+        if active >= result["minActive"]:
+            strategies.append({"strategyId": key, "activeWindows": active,
+                               "positiveWindows": sum(item["net"] > 0 for item in outcomes),
+                               "meanNet": float(np.mean([item["net"] for item in outcomes]))})
+    strategies.sort(key=lambda item: -item["meanNet"])
+    return {**result, "status": "AVAILABLE" if strategies else result["status"],
+            "buyHoldMean": float(np.mean([window.buy_hold for window in paired])),
+            "from": data.dates[paired[0].anchor].isoformat(),
+            "through": data.dates[paired[-1].anchor + HORIZON].isoformat(),
+            "strategies": strategies[:3]}
 
 
 def inputs(data, groups, anchors, regimes):
@@ -260,7 +293,7 @@ def ranking(payload, registry, owner):
     neighbours, _, _ = matches(data, anchor)
     result = {"status": "INSUFFICIENT_DATA", "symbol": data.symbol, "asOf": data.dates[-1].isoformat(),
               "eligible": len(complete), "independent": len(selected), "regime": regime,
-              "patternMatches": len(neighbours), "rankings": []}
+              "patternMatches": len(neighbours), "rankings": [], "regimeEvidence": regime_strategy_evidence(data, groups)}
     if len(selected) < 8:
         return result
     predictions, contributions, report = None, None, None
