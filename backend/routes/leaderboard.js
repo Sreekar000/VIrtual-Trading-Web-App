@@ -12,10 +12,14 @@ router.get('/', async (req, res) => {
 
         const portfolios = await Portfolio.findAll();
 
+        const bookValues = new Map();
+        for (const item of portfolios) {
+            bookValues.set(item.userId, (bookValues.get(item.userId) ?? 0) + item.quantity * item.averagePrice);
+        }
+
         // Calculate total worth for each user
         const results = users.map(user => {
-            const userPortfolios = portfolios.filter(p => p.userId === user.id);
-            const portfolioValue = userPortfolios.reduce((sum, p) => sum + (p.quantity * p.averagePrice), 0);
+            const portfolioValue = bookValues.get(user.id) ?? 0;
             const totalWorth = user.balance + portfolioValue;
             const initialCapital = 1000000;
             const profitPercent = ((totalWorth - initialCapital) / initialCapital) * 100;
@@ -26,6 +30,7 @@ router.get('/', async (req, res) => {
                 balance: user.balance,
                 portfolioValue: parseFloat(portfolioValue.toFixed(2)),
                 totalWorth: parseFloat(totalWorth.toFixed(2)),
+                valuationBasis: 'COST_BASIS',
                 profitPercent: parseFloat(profitPercent.toFixed(2))
             };
         });
@@ -35,8 +40,7 @@ router.get('/', async (req, res) => {
 
         res.json(results.slice(0, 10));
     } catch (err) {
-        console.error('Leaderboard error:', err.message);
-        res.status(500).json({ error: err.message });
+        res.status(503).json({ message: 'Leaderboard data is unavailable.' });
     }
 });
 

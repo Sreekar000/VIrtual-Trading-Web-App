@@ -8,6 +8,7 @@ import { SkeletonTable } from '../components/LoadingSkeleton';
 const History = () => {
     const [trades, setTrades] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
     const [sortOrder, setSortOrder] = useState('newest');
     const [dateFilter, setDateFilter] = useState('all');
     const [showFilterMenu, setShowFilterMenu] = useState(false);
@@ -24,7 +25,7 @@ const History = () => {
             setTrades(res.data);
             setLoading(false);
         } catch (err) {
-            console.error(err);
+            setError(err.response?.data?.message || 'Trade history is unavailable.');
             setLoading(false);
         }
     };
@@ -39,7 +40,7 @@ const History = () => {
         try {
             const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/);
             if (match) {
-                return new Date(raw.replace('+05:30', 'Z')); // approximate
+                return new Date(match[0] + '+05:30');
             }
         } catch { }
         return null;
@@ -48,39 +49,25 @@ const History = () => {
     const formatDate = (trade) => {
         const d = getTradeDate(trade);
         if (!d) return '—';
-        return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
     };
 
     const formatTime = (trade) => {
         const d = getTradeDate(trade);
         if (!d) return '—';
-        return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+        return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
     };
 
-    // Get IST "today" boundary for accurate filtering
-    const getISTNow = () => {
+    const istDay = value => new Date(value.getTime() + 19_800_000).toISOString().slice(0, 10);
+    const filterByDate = trade => {
+        const date = getTradeDate(trade);
+        if (!date || !Number.isFinite(date.getTime())) return dateFilter === 'all';
         const now = new Date();
-        return now; // browser handles timezone via locale
-    };
-
-    const filterByDate = (trade) => {
-        const d = getTradeDate(trade);
-        if (!d) return dateFilter === 'all';
-        const now = getISTNow();
-
-        if (dateFilter === 'today') {
-            return d.toDateString() === now.toDateString();
-        } else if (dateFilter === 'week') {
-            const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-            return d >= weekAgo;
-        } else if (dateFilter === 'month') {
-            return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-        } else if (dateFilter === 'custom' && customFrom && customTo) {
-            const from = new Date(customFrom);
-            const to = new Date(customTo);
-            to.setHours(23, 59, 59, 999);
-            return d >= from && d <= to;
-        }
+        const day = istDay(date);
+        if (dateFilter === 'today') return day === istDay(now);
+        if (dateFilter === 'week') return day >= istDay(new Date(now.getTime() - 6 * 86_400_000));
+        if (dateFilter === 'month') return day.slice(0, 7) === istDay(now).slice(0, 7);
+        if (dateFilter === 'custom' && customFrom && customTo) return day >= customFrom && day <= customTo;
         return true;
     };
 
@@ -98,6 +85,7 @@ const History = () => {
 
     return (
         <div className="max-w-6xl mx-auto space-y-6">
+            {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
             <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-3xl font-black">Transaction History</h1>

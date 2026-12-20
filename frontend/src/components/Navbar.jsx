@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, TrendingUp, History, Trophy, LogOut, Wallet, Briefcase, Sun, Moon } from 'lucide-react';
+import { LayoutDashboard, TrendingUp, History, Trophy, LogOut, Wallet, Briefcase, Sun, Moon, BarChart3 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import PositionsPanel from './PositionsPanel';
@@ -71,6 +71,7 @@ const Navbar = () => {
                 <NavLink to="/" icon={LayoutDashboard} label="Dashboard" />
                 <NavLink to="/positions" icon={Briefcase} label="Positions" />
                 <NavLink to="/stocks" icon={TrendingUp} label="Trade Stocks" />
+                <NavLink to="/intelligence" icon={BarChart3} label="Stock Intelligence" />
                 <NavLink to="/history" icon={History} label="History" />
                 <NavLink to="/leaderboard" icon={Trophy} label="Leaderboard" />
             </div>

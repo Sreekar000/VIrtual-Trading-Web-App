@@ -30,7 +30,7 @@ const Signup = () => {
                         <TrendingUp size={40} className="text-primary" />
                     </div>
                     <h2 className="text-2xl font-bold">Create Account</h2>
-                    <p className="text-foreground/60">Start trading with $100,000</p>
+                    <p className="text-foreground/60">Start with ₹10,00,000 in virtual cash</p>
                 </div>
 
                 {error && <div className="bg-red-500/10 text-red-500 p-3 rounded-lg mb-6 text-sm">{error}</div>}
@@ -72,6 +72,7 @@ const Signup = () => {
                             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-foreground/40" size={18} />
                             <input
                                 type="password"
+                                minLength={8}
                                 required
                                 className="w-full pl-10 pr-4 py-3 bg-background border border-border rounded-xl focus:ring-2 focus:ring-primary outline-none"
                                 placeholder="••••••••"

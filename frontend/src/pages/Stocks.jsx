@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
-import { Search, TrendingUp, TrendingDown, Activity, X, ArrowUp, ArrowDown, Star, BarChart3 } from 'lucide-react';
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, Bar, ComposedChart } from 'recharts';
+import { Search, TrendingUp, Activity, X, Star, BarChart3 } from 'lucide-react';
+import PriceChart from '../components/stocks/PriceChart';
+import FundamentalsOverview from '../components/stocks/FundamentalsOverview';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTrade } from '../context/TradeContext';
-import { useAuth } from '../context/AuthContext';
 import { useWatchlist } from '../context/WatchlistContext';
 import { useMarketData } from '../context/MarketDataContext';
 import { SkeletonCard } from '../components/LoadingSkeleton';
@@ -12,7 +12,6 @@ import WatchlistPanel from '../components/WatchlistPanel';
 import API_BASE_URL from '../config';
 
 const Stocks = () => {
-    const { user, setUser } = useAuth();
     const { executeTrade } = useTrade();
     const { watchlists, addToWatchlist } = useWatchlist();
     const { prices, subscribe, unsubscribe } = useMarketData();
@@ -30,8 +29,15 @@ const Stocks = () => {
     const [showChart, setShowChart] = useState(false);
     const [chartData, setChartData] = useState([]);
     const [chartRange, setChartRange] = useState('1m');
-    const [chartType, setChartType] = useState('line'); // 'line' or 'candle'
+    const [chartType, setChartType] = useState('candle');
     const [chartLoading, setChartLoading] = useState(false);
+    const [chartError, setChartError] = useState('');
+    const [searchError, setSearchError] = useState('');
+    const [quoteError, setQuoteError] = useState('');
+    const [ordering, setOrdering] = useState(false);
+    const orderPending = useRef(false);
+    const searchRequest = useRef(null);
+    const quoteRequest = useRef(null);
 
     const searchRef = useRef(null);
     const suggestionsRef = useRef(null);
@@ -52,7 +58,17 @@ const Stocks = () => {
     }, [suggestions, subscribe, unsubscribe]);
 
     // Derived quote from MarketDataContext (shared) falling back to localQuote (initial)
-    const quote = prices[selectedStock] || localQuote;
+    const quote = prices[selectedStock] ?? localQuote;
+    const validQuantity = Number.isSafeInteger(Number(quantity)) && Number(quantity) >= 1 && Number(quantity) <= 1_000_000;
+    const canOrder = Number.isFinite(quote?.c) && quote.marketState === 'REGULAR' &&
+        Number.isFinite(quote.t) && Date.now() - quote.t <= 30 * 60 * 1000 && validQuantity;
+    const quoteMoney = value => Number.isFinite(value) ? `₹${value.toFixed(2)}` : 'Unavailable';
+
+    useEffect(() => () => {
+        clearTimeout(debounceRef.current);
+        searchRequest.current?.abort();
+        quoteRequest.current?.abort();
+    }, []);
 
     useEffect(() => {
         const handleClickOutside = (e) => {
@@ -64,21 +80,33 @@ const Stocks = () => {
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
-    const debouncedSearch = useCallback((query) => {
-        if (debounceRef.current) clearTimeout(debounceRef.current);
-        if (!query || query.length < 1) {
+    const debouncedSearch = useCallback((value) => {
+        clearTimeout(debounceRef.current);
+        searchRequest.current?.abort();
+        setSearchError('');
+        const query = value.trim();
+        if (!query) {
             setSuggestions([]); setShowSuggestions(false); setSearchLoading(false);
             return;
         }
+        const controller = new AbortController();
+        searchRequest.current = controller;
         setSearchLoading(true);
         debounceRef.current = setTimeout(async () => {
             try {
-                const res = await axios.get(`${API_BASE_URL}/stocks/search?q=${query}`);
-                setSuggestions(res.data.result || []);
+                const res = await axios.get(`${API_BASE_URL}/stocks/search`, { params: { q: query }, signal: controller.signal, timeout: 8000 });
+                if (controller.signal.aborted) return;
+                setSuggestions(res.data.result ?? []);
                 setShowSuggestions(true);
                 setHighlightIndex(-1);
-            } catch (err) { console.error('Search error:', err); }
-            finally { setSearchLoading(false); }
+            } catch (error) {
+                if (!controller.signal.aborted) {
+                    setSuggestions([]);
+                    setSearchError(error.response?.data?.message || 'Stock search is unavailable.');
+                }
+            } finally {
+                if (!controller.signal.aborted) setSearchLoading(false);
+            }
         }, 300);
     }, []);
 
@@ -100,73 +128,63 @@ const Stocks = () => {
     }, [highlightIndex]);
 
     const selectStock = async (symbol) => {
-        setSearch(symbol); setShowSuggestions(false); setQuoteLoading(true);
+        clearTimeout(debounceRef.current);
+        searchRequest.current?.abort();
+        quoteRequest.current?.abort();
+        const controller = new AbortController();
+        quoteRequest.current = controller;
+        setSearch(symbol);
+        setSelectedStock(symbol);
+        setLocalQuote(null);
+        setChartData([]);
+        setSuggestions([]);
+        setShowSuggestions(false);
+        setSearchLoading(false);
+        setQuoteLoading(true);
+        setQuoteError('');
+        setMessage({ text: '', type: '' });
         try {
-            const res = await axios.get(`${API_BASE_URL}/stocks/quote/${symbol}`);
-            setLocalQuote(res.data); setSelectedStock(symbol); setMessage({ text: '', type: '' });
-        } catch (err) { console.error(err); }
-        finally { setQuoteLoading(false); }
-    };
-
-    // Fetch chart data when stock or range changes
-    const fetchChart = useCallback(async (symbol, range) => {
-        if (!symbol) return;
-        setChartLoading(true);
-        try {
-            const res = await axios.get(`${API_BASE_URL}/stocks/chart/${symbol}?range=${range}`);
-            const chartData = (res.data.data || []).map(d => ({
-                ...d,
-                candleRange: [d.open || d.close, d.close]
-            }));
-            setChartData(chartData);
-        } catch (err) {
-            console.error('Chart fetch error:', err);
-            setChartData([]);
+            const res = await axios.get(`${API_BASE_URL}/stocks/quote/${encodeURIComponent(symbol)}`, {
+                signal: controller.signal, timeout: 5500
+            });
+            if (!controller.signal.aborted) setLocalQuote(res.data);
+        } catch (error) {
+            if (!controller.signal.aborted) setQuoteError(error.response?.data?.message || 'Quote unavailable.');
         } finally {
-            setChartLoading(false);
+            if (!controller.signal.aborted) setQuoteLoading(false);
         }
-    }, []);
+    };
 
     useEffect(() => {
-        if (showChart && selectedStock) {
-            fetchChart(selectedStock, chartRange);
-        }
-    }, [showChart, selectedStock, chartRange, fetchChart]);
-
-    // Custom Candlestick shape for Recharts
-    const Candlestick = (props) => {
-        const { x, y, width, height, payload } = props;
-        const { low, high, open, close } = payload;
-        if (low === undefined || high === undefined) return null;
-
-        const isUp = close >= open;
-        const color = isUp ? '#10b981' : '#ef4444';
-
-        // Recharts Bar with dataKey="candleRange" already calculates y and height
-        // to cover the [open, close] range. We can use this to derive the pixel scale.
-        const bodyHeight = Math.max(Math.abs(height), 1);
-        const priceRange = Math.abs(open - close) || 0.01;
-        const pixelPerUnit = bodyHeight / priceRange;
-
-        const wickHighY = y - (high - Math.max(open, close)) * pixelPerUnit;
-        const wickLowY = y + bodyHeight + (Math.min(open, close) - low) * pixelPerUnit;
-
-        return (
-            <g>
-                <line x1={x + width / 2} y1={wickHighY} x2={x + width / 2} y2={wickLowY} stroke={color} strokeWidth={1.5} />
-                <rect x={x} y={y} width={width} height={bodyHeight} fill={color} rx={1} />
-            </g>
-        );
-    };
+        if (!showChart || !selectedStock) return undefined;
+        const controller = new AbortController();
+        setChartLoading(true);
+        setChartData([]);
+        setChartError('');
+        axios.get(`${API_BASE_URL}/stocks/chart/${encodeURIComponent(selectedStock)}`, {
+            params: { range: chartRange }, signal: controller.signal, timeout: 6000
+        }).then(({ data }) => {
+            if (controller.signal.aborted) return;
+            setChartData(data.data);
+            if (data.dataStatus === 'PARTIAL') setChartError('Some provider candles were invalid and were omitted.');
+        }).catch(error => {
+            if (!controller.signal.aborted) setChartError(error.response?.data?.message || 'Chart data unavailable.');
+        }).finally(() => {
+            if (!controller.signal.aborted) setChartLoading(false);
+        });
+        return () => controller.abort();
+    }, [showChart, selectedStock, chartRange]);
 
     const handleTrade = async (type) => {
-        const result = await executeTrade(type, selectedStock, quantity);
-        if (result.success) {
-            setMessage({ text: result.message, type: 'success' });
-            setUser({ ...user, balance: result.balance });
-            // MarketData polling handles the price/balance sync
-        } else {
-            setMessage({ text: result.message, type: 'error' });
+        if (!canOrder || orderPending.current) return;
+        orderPending.current = true;
+        setOrdering(true);
+        try {
+            const result = await executeTrade(type, selectedStock, quantity);
+            setMessage({ text: result.message, type: result.success ? 'success' : 'error' });
+        } finally {
+            orderPending.current = false;
+            setOrdering(false);
         }
     };
 
@@ -176,7 +194,7 @@ const Stocks = () => {
         setWatchlistModal(null);
         if (!result.success) {
             setMessage({ text: result.message, type: 'error' });
-            setTimeout(() => setMessage({ text: '', type: '' }), 2000);
+
         }
     };
 
@@ -225,6 +243,8 @@ const Stocks = () => {
 
                         {/* Autocomplete Dropdown with Star */}
                         <AnimatePresence>
+                            {searchError && <p role="alert" className="text-sm text-red-400">{searchError}</p>}
+                            {showSuggestions && !searchLoading && !suggestions.length && <p role="status" className="text-sm text-foreground/65">No matching NSE or BSE stocks.</p>}
                             {showSuggestions && suggestions.length > 0 && (
                                 <motion.div
                                     initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
@@ -246,7 +266,7 @@ const Stocks = () => {
                                             >
                                                 <div className="flex-1 min-w-0">
                                                     <p className="font-bold text-sm">{highlightMatch(s.symbol.replace('.NS', '').replace('.BO', ''), search)}</p>
-                                                    <p className="text-[11px] text-foreground/40 truncate">{highlightMatch(s.description, search)}</p>
+                                                    <p className="text-[11px] text-foreground/40 truncate">{highlightMatch(s.description, search)} <span className="text-foreground/65">{s.exchange}</span></p>
                                                 </div>
                                                 <div className="text-right ml-3 flex-shrink-0">
                                                     {(prices[s.symbol]?.c || s.price) ? (
@@ -255,7 +275,7 @@ const Stocks = () => {
                                                                 ₹{(prices[s.symbol]?.c || s.price)?.toFixed(2)}
                                                             </p>
                                                             <p className={`text-[10px] font-bold ${(prices[s.symbol]?.dp || s.changePercent || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                                                                {(prices[s.symbol]?.dp || s.changePercent || 0) >= 0 ? '+' : ''}{(prices[s.symbol]?.dp || s.changePercent || 0).toFixed(2)}%
+                                                                {Number.isFinite(prices[s.symbol]?.dp) ? `${prices[s.symbol].dp >= 0 ? '+' : ''}${prices[s.symbol].dp.toFixed(2)}%` : '—'}
                                                             </p>
                                                         </>
                                                     ) : (<TrendingUp size={14} className="text-foreground/20" />)}
@@ -289,7 +309,7 @@ const Stocks = () => {
                 <div className="lg:col-span-8">
                     {quoteLoading ? (
                         <div className="space-y-4"><SkeletonCard /><SkeletonCard /></div>
-                    ) : selectedStock && quote ? (
+                    ) : selectedStock ? (
                         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass-card p-8 space-y-8">
                             <div className="flex items-start justify-between">
                                 <div>
@@ -297,19 +317,22 @@ const Stocks = () => {
                                     <p className="text-foreground/40 text-sm">{selectedStock}</p>
                                 </div>
                                 <div className="text-right">
-                                    <p className="text-4xl font-black text-primary">₹{quote.c?.toFixed(2)}</p>
-                                    <p className={`font-bold flex items-center justify-end gap-1 ${quote.c >= quote.pc ? 'text-emerald-400' : 'text-red-400'}`}>
-                                        {quote.c >= quote.pc ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
-                                        {quote.c >= quote.pc ? '+' : ''}{(quote.c - quote.pc).toFixed(2)} ({((quote.c - quote.pc) / quote.pc * 100).toFixed(2)}%)
-                                    </p>
+                                    <p className="text-4xl font-black text-primary">{quoteMoney(quote?.c)}</p>
+                                    {Number.isFinite(quote?.dp) && <p className={quote.dp >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                                        {quote.dp >= 0 ? '+' : ''}{quote.dp.toFixed(2)}%
+                                    </p>}
+                                    {Number.isFinite(quote?.t) && <p className="text-xs text-foreground/60">
+                                        Yahoo Finance · {new Date(quote.t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
+                                    </p>}
+                                    {!Number.isFinite(quote?.c) && <p role="status" className="text-sm">{quoteError || 'Quote unavailable.'}</p>}
                                 </div>
                             </div>
 
                             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                                {[{ label: 'Open', value: quote.o }, { label: 'High', value: quote.h }, { label: 'Low', value: quote.l }, { label: 'Prev Close', value: quote.pc }].map(({ label, value }) => (
+                                {[{ label: 'Open', value: quote?.o }, { label: 'High', value: quote?.h }, { label: 'Low', value: quote?.l }, { label: 'Prev Close', value: quote?.pc }].map(({ label, value }) => (
                                     <div key={label} className="p-4 bg-background/50 rounded-xl">
                                         <p className="text-xs text-foreground/40">{label}</p>
-                                        <p className="font-bold">₹{value?.toFixed(2)}</p>
+                                        <p className="font-bold">{quoteMoney(value)}</p>
                                     </div>
                                 ))}
                             </div>
@@ -376,127 +399,13 @@ const Stocks = () => {
                                                     </div>
                                                 </div>
 
-                                                {/* Chart Area */}
-                                                <div className="h-[320px] w-full mt-4">
-                                                    {chartLoading ? (
-                                                        <div className="h-full flex items-center justify-center">
-                                                            <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-                                                        </div>
-                                                    ) : chartData.length > 0 ? (
-                                                        <ResponsiveContainer width="100%" height="100%">
-                                                            <ComposedChart data={chartData} margin={{ top: 10, right: 5, left: 0, bottom: 0 }}>
-                                                                <defs>
-                                                                    <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
-                                                                        <stop
-                                                                            offset="0%"
-                                                                            stopColor={chartData[chartData.length - 1]?.close >= chartData[0]?.close ? '#10b981' : '#ef4444'}
-                                                                            stopOpacity={0.2}
-                                                                        />
-                                                                        <stop
-                                                                            offset="100%"
-                                                                            stopColor={chartData[chartData.length - 1]?.close >= chartData[0]?.close ? '#10b981' : '#ef4444'}
-                                                                            stopOpacity={0}
-                                                                        />
-                                                                    </linearGradient>
-                                                                </defs>
-                                                                <XAxis
-                                                                    dataKey="date"
-                                                                    axisLine={false}
-                                                                    tickLine={false}
-                                                                    tick={{ fontSize: 10, fill: 'currentColor', opacity: 0.3 }}
-                                                                    interval={Math.max(0, Math.floor(chartData.length / 6))}
-                                                                />
-                                                                <YAxis
-                                                                    yAxisId="price"
-                                                                    domain={['auto', 'auto']}
-                                                                    axisLine={false}
-                                                                    tickLine={false}
-                                                                    tick={{ fontSize: 10, fill: 'currentColor', opacity: 0.3 }}
-                                                                    width={60}
-                                                                    tickFormatter={(v) => `₹${v.toLocaleString()}`}
-                                                                />
-                                                                <YAxis
-                                                                    yAxisId="volume"
-                                                                    orientation="right"
-                                                                    domain={[0, (dataMax) => dataMax * 4]}
-                                                                    hide
-                                                                />
-                                                                <Tooltip
-                                                                    content={({ active, payload, label }) => {
-                                                                        if (active && payload && payload.length) {
-                                                                            const d = payload[0].payload;
-                                                                            return (
-                                                                                <div className="glass-card p-3 shadow-2xl border border-border/50 text-[11px] space-y-1 min-w-[140px]">
-                                                                                    <p className="font-bold border-b border-border/20 pb-1 mb-1">{d.date}</p>
-                                                                                    <div className="flex justify-between gap-4">
-                                                                                        <span className="text-foreground/40">Close:</span>
-                                                                                        <span className="font-bold text-primary">₹{d.close.toLocaleString()}</span>
-                                                                                    </div>
-                                                                                    {d.open && (
-                                                                                        <div className="flex justify-between gap-4">
-                                                                                            <span className="text-foreground/40">Open:</span>
-                                                                                            <span className="font-medium">₹{d.open.toLocaleString()}</span>
-                                                                                        </div>
-                                                                                    )}
-                                                                                    {d.high && (
-                                                                                        <div className="flex justify-between gap-4 text-emerald-400/80">
-                                                                                            <span>High:</span>
-                                                                                            <span>₹{d.high.toLocaleString()}</span>
-                                                                                        </div>
-                                                                                    )}
-                                                                                    {d.low && (
-                                                                                        <div className="flex justify-between gap-4 text-red-400/80">
-                                                                                            <span>Low:</span>
-                                                                                            <span>₹{d.low.toLocaleString()}</span>
-                                                                                        </div>
-                                                                                    )}
-                                                                                    {d.volume > 0 && (
-                                                                                        <div className="flex justify-between gap-4 pt-1 border-t border-border/10">
-                                                                                            <span className="text-foreground/40">Vol:</span>
-                                                                                            <span>{d.volume.toLocaleString()}</span>
-                                                                                        </div>
-                                                                                    )}
-                                                                                </div>
-                                                                            );
-                                                                        }
-                                                                        return null;
-                                                                    }}
-                                                                />
-                                                                <Bar
-                                                                    yAxisId="volume"
-                                                                    dataKey="volume"
-                                                                    fill="currentColor"
-                                                                    opacity={0.1}
-                                                                    radius={[2, 2, 0, 0]}
-                                                                />
-                                                                {chartType === 'line' ? (
-                                                                    <Area
-                                                                        yAxisId="price"
-                                                                        type="monotone"
-                                                                        dataKey="close"
-                                                                        stroke={chartData[chartData.length - 1]?.close >= chartData[0]?.close ? '#10b981' : '#ef4444'}
-                                                                        strokeWidth={2}
-                                                                        fill="url(#chartGradient)"
-                                                                        animationDuration={800}
-                                                                    />
-                                                                ) : (
-                                                                    <Bar
-                                                                        yAxisId="price"
-                                                                        dataKey="candleRange"
-                                                                        shape={<Candlestick />}
-                                                                        animationDuration={800}
-                                                                    />
-                                                                )}
-                                                            </ComposedChart>
-                                                        </ResponsiveContainer>
-                                                    ) : (
-                                                        <div className="h-full flex items-center justify-center text-foreground/30 text-sm">
-                                                            No chart data available
-                                                        </div>
-                                                    )}
-                                                </div>
+                                                {chartLoading ? <p role="status">Loading chart…</p> : chartData.length > 0 ? (
+                                                    <PriceChart candles={chartData} symbol={selectedStock} type={chartType}
+                                                        intraday={['1d', '1w'].includes(chartRange)} />
+                                                ) : <p>No chart data available</p>}
 
                                                 {/* Chart Stats */}
+                                                {chartError && <p role="status" className="text-sm text-amber-400">{chartError}</p>}
                                                 {chartData.length > 1 && (
                                                     <div className="flex items-center justify-between text-[11px] text-foreground/40 pt-2 border-t border-border/10">
                                                         <span>Range: ₹{Math.min(...chartData.map(d => d.low || d.close)).toFixed(2)} — ₹{Math.max(...chartData.map(d => d.high || d.close)).toFixed(2)}</span>
@@ -515,11 +424,11 @@ const Stocks = () => {
                                 <div className="flex items-center justify-between">
                                     <label className="font-bold">Order Quantity</label>
                                     <input type="number" min="1" className="w-24 p-2.5 bg-card border border-border rounded-xl text-center font-bold outline-none focus:ring-2 focus:ring-primary"
-                                        value={quantity} onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))} id="order-quantity-input" />
+                                        step="1" max="1000000" value={quantity} onChange={(e) => setQuantity(e.target.value)} id="order-quantity-input" />
                                 </div>
                                 <div className="flex items-center justify-between py-3 border-t border-border/20">
                                     <p className="text-foreground/50">Estimated Total</p>
-                                    <p className="text-xl font-black">₹{(quote.c * quantity).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</p>
+                                    <p className="text-xl font-black">{Number.isFinite(quote?.c) && validQuantity ? quoteMoney(quote.c * Number(quantity)) : 'Unavailable'}</p>
                                 </div>
                                 <AnimatePresence>
                                     {message.text && (
@@ -530,10 +439,11 @@ const Stocks = () => {
                                     )}
                                 </AnimatePresence>
                                 <div className="grid grid-cols-2 gap-4 pt-2">
-                                    <button onClick={() => handleTrade('BUY')} className="py-4 bg-emerald-500 text-white font-black rounded-xl hover:bg-emerald-600 transition-all shadow-lg shadow-emerald-500/20 active:scale-[0.98]" id="buy-button">BUY</button>
-                                    <button onClick={() => handleTrade('SELL')} className="py-4 bg-red-500 text-white font-black rounded-xl hover:bg-red-600 transition-all shadow-lg shadow-red-500/20 active:scale-[0.98]" id="sell-button">SELL</button>
+                                    <button disabled={!canOrder || ordering} onClick={() => handleTrade('BUY')} className="disabled:opacity-50 py-4 bg-emerald-500 text-white font-black rounded-xl hover:bg-emerald-600 transition-all shadow-lg shadow-emerald-500/20 active:scale-[0.98]" id="buy-button">BUY</button>
+                                    <button disabled={!canOrder || ordering} onClick={() => handleTrade('SELL')} className="disabled:opacity-50 py-4 bg-red-500 text-white font-black rounded-xl hover:bg-red-600 transition-all shadow-lg shadow-red-500/20 active:scale-[0.98]" id="sell-button">SELL</button>
                                 </div>
                             </div>
+                            <FundamentalsOverview key={selectedStock} symbol={selectedStock} />
                         </motion.div>
                     ) : (
                         <div className="h-[500px] flex flex-col items-center justify-center glass-card text-foreground/30 space-y-4">

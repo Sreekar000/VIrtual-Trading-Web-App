@@ -3,10 +3,10 @@
     "version": "1.0.0",
     "description": "Root orchestration for VirtualTrade Pro",
     "scripts": {
-        "install:all": "npm install && cd frontend && npm install && cd ../backend && npm install",
-        "build:frontend": "cd frontend && npm run build",
-        "start": "cd backend && node server.js",
-        "render-build": "npm install && cd frontend && npm install && npm run build && cd ../backend && npm install --production"
+        "install:all": "npm --prefix frontend ci && npm --prefix backend ci",
+        "build:frontend": "npm --prefix frontend run build",
+        "start": "npm --prefix backend start",
+        "render-build": "npm --prefix frontend ci --include=dev && npm --prefix frontend run build && npm --prefix backend ci --omit=dev"
     },
     "keywords": [],
     "author": "",

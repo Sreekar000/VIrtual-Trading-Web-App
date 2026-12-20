@@ -1,14 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Star, Plus, Pencil, Trash2, X, ChevronDown, TrendingUp, TrendingDown, ArrowUpDown, Minus } from 'lucide-react';
+import { Star, Plus, Pencil, Trash2, X, ChevronDown, ArrowUpDown, Minus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useWatchlist } from '../context/WatchlistContext';
-import { LineChart, Line, ResponsiveContainer } from 'recharts';
 
 const WatchlistPanel = ({ onSelect }) => {
     const {
         watchlists, activeWatchlistId, setActiveWatchlistId,
         watchlistPrices, createWatchlist, renameWatchlist,
-        deleteWatchlist, removeFromWatchlist
+        deleteWatchlist, removeFromWatchlist, error
     } = useWatchlist();
 
     const [showDropdown, setShowDropdown] = useState(false);
@@ -71,16 +70,9 @@ const WatchlistPanel = ({ onSelect }) => {
 
     const sortLabels = { alpha: 'A-Z', change: '% Chg', price: 'Price' };
 
-    // Generate sparkline data for visual effect
-    const getSparklineData = (symbol) => {
-        const price = watchlistPrices[symbol]?.c || 100;
-        return Array.from({ length: 12 }, (_, i) => ({
-            v: price + (Math.sin(i * 0.8 + symbol.length) * price * 0.02) + (Math.random() * price * 0.005)
-        }));
-    };
-
     return (
         <div className="space-y-3">
+            {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
             {/* Watchlist Selector */}
             <div className="flex items-center gap-2">
                 <div className="relative flex-1">
@@ -188,8 +180,8 @@ const WatchlistPanel = ({ onSelect }) => {
                 ) : (
                     sortedItems.map((item) => {
                         const quote = watchlistPrices[item.stockSymbol];
-                        const price = quote?.c || 0;
-                        const changePct = quote?.dp || 0;
+                        const price = quote?.c;
+                        const changePct = quote?.dp;
                         const direction = quote?.priceDirection;
                         const isUp = changePct >= 0;
                         const flash = flashMap[item.stockSymbol];
@@ -208,21 +200,12 @@ const WatchlistPanel = ({ onSelect }) => {
                                     <p className="text-[10px] text-foreground/30 truncate">{item.companyName || item.stockSymbol}</p>
                                 </div>
 
-                                {/* Sparkline */}
-                                <div className="w-16 h-6 flex-shrink-0">
-                                    <ResponsiveContainer width="100%" height="100%">
-                                        <LineChart data={getSparklineData(item.stockSymbol)}>
-                                            <Line type="monotone" dataKey="v" stroke={isUp ? '#10b981' : '#ef4444'} strokeWidth={1.5} dot={false} />
-                                        </LineChart>
-                                    </ResponsiveContainer>
-                                </div>
-
                                 <div className="text-right flex-shrink-0">
                                     <p className={`text-xs font-bold transition-all duration-500 ${direction === 'up' ? 'text-emerald-400' : direction === 'down' ? 'text-red-400' : ''}`}>
-                                        ₹{price.toFixed(2)}
+                                        {Number.isFinite(price) ? `₹${price.toFixed(2)}` : 'Unavailable'}
                                     </p>
                                     <p className={`text-[10px] font-bold ${isUp ? 'text-emerald-400' : 'text-red-400'}`}>
-                                        {isUp ? '+' : ''}{changePct.toFixed(2)}%
+                                        {Number.isFinite(changePct) ? `${isUp ? '+' : ''}${changePct.toFixed(2)}%` : '—'}
                                     </p>
                                 </div>
 

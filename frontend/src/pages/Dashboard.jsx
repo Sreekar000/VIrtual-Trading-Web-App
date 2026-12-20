@@ -1,5 +1,4 @@
 import React from 'react';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { TrendingUp, TrendingDown, Wallet, Briefcase, BarChart3 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
@@ -9,7 +8,7 @@ import { Link } from 'react-router-dom';
 
 const Dashboard = () => {
     const { user } = useAuth();
-    const { portfolio, stats, loading } = usePortfolio();
+    const { portfolio, stats, loading, portfolioError } = usePortfolio();
     const [pnlFlash, setPnlFlash] = React.useState(null);
     const prevProfitRef = React.useRef(0);
 
@@ -63,18 +62,9 @@ const Dashboard = () => {
         );
     }
 
-    // Chart data from portfolio
-    const INITIAL_CAPITAL = 1000000;
-    const performanceData = [
-        { date: 'Start', val: INITIAL_CAPITAL },
-        { date: 'Invested', val: INITIAL_CAPITAL - (stats.totalInvested || 0) + (stats.currentValue || 0) * 0.7 },
-        { date: 'Mid', val: INITIAL_CAPITAL - (stats.totalInvested || 0) + (stats.currentValue || 0) * 0.85 },
-        { date: 'Recent', val: INITIAL_CAPITAL - (stats.totalInvested || 0) + (stats.currentValue || 0) * 0.95 },
-        { date: 'Now', val: stats.totalValue || INITIAL_CAPITAL }
-    ];
-
     return (
         <div className="max-w-7xl mx-auto space-y-8">
+            {portfolioError && <p role="alert" className="text-sm text-red-400">{portfolioError}</p>}
             <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-3xl font-black">Dashboard</h1>
@@ -110,7 +100,7 @@ const Dashboard = () => {
                 <StatCard
                     title="Total Positions"
                     value={portfolio.length}
-                    subValue={portfolio.length > 0 ? `${stats.dayChange >= 0 ? '+' : ''}₹${stats.dayChange?.toFixed(2)} today` : undefined}
+                    subValue={portfolio.length > 0 ? `${stats.dayChange >= 0 ? '+' : ''}₹${stats.dayChange?.toFixed(2)} vs previous close` : undefined}
                     icon={Briefcase}
                     colorClass="text-purple-400"
                     subColorClass={stats.dayChange >= 0 ? 'text-emerald-400' : 'text-red-400'}
@@ -125,27 +115,21 @@ const Dashboard = () => {
                     transition={{ delay: 0.3 }}
                     className="lg:col-span-2 glass-card p-6"
                 >
-                    <h3 className="text-lg font-bold mb-6">Performance</h3>
-                    <div className="h-[300px]">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <AreaChart data={performanceData}>
-                                <defs>
-                                    <linearGradient id="colorVal" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                                        <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                                    </linearGradient>
-                                </defs>
-                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#88888815" />
-                                <XAxis dataKey="date" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
-                                <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(val) => `₹${(val / 1000).toFixed(0)}k`} />
-                                <Tooltip
-                                    contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '12px', color: '#fff', fontSize: '12px' }}
-                                    formatter={(val) => [`₹${val.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, 'Value']}
-                                />
-                                <Area type="monotone" dataKey="val" stroke="#3b82f6" strokeWidth={3} fillOpacity={1} fill="url(#colorVal)" />
-                            </AreaChart>
-                        </ResponsiveContainer>
-                    </div>
+                    <h3 className="text-lg font-bold mb-6">Portfolio snapshot</h3>
+                    <dl className="grid gap-5 sm:grid-cols-3">
+                        {[['Available cash', user.balance], ['Position cost basis', stats.totalInvested],
+                            ['Position valuation', stats.currentValue]].map(([name, amount]) => (
+                            <div key={name}>
+                                <dt className="text-sm text-foreground/60">{name}</dt>
+                                <dd className="font-bold">₹{(amount ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                    <p className="mt-5 text-sm text-foreground/60">
+                        {stats.hasEstimatedValues
+                            ? 'Some quotes are unavailable. Positions without quotes are valued at their recorded cost basis.'
+                            : 'Position valuations use the latest available Yahoo Finance quotes.'}
+                    </p>
                 </motion.div>
 
                 <motion.div

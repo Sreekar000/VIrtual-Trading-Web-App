@@ -13,6 +13,7 @@ export const TradeProvider = ({ children }) => {
     const { refreshPortfolio, refreshStats } = usePortfolio();
     const [tradeHistory, setTradeHistory] = useState([]);
     const [historyLoading, setHistoryLoading] = useState(false);
+    const [historyError, setHistoryError] = useState('');
 
     const executeTrade = useCallback(async (type, symbol, quantity) => {
         try {
@@ -20,7 +21,7 @@ export const TradeProvider = ({ children }) => {
                 symbol,
                 quantity: Number(quantity)
             });
-            if (user) setUser({ ...user, balance: res.data.balance });
+            setUser(current => current && current.id === user?.id ? { ...current, balance: res.data.balance } : current);
             // Refresh portfolio and stats after trade
             await refreshPortfolio(true);
             await refreshStats();
@@ -32,11 +33,12 @@ export const TradeProvider = ({ children }) => {
 
     const fetchHistory = useCallback(async () => {
         setHistoryLoading(true);
+        setHistoryError('');
         try {
             const res = await axios.get(`${API_BASE_URL}/trades/history`);
             setTradeHistory(res.data);
         } catch (err) {
-            console.error('History fetch error:', err);
+            setHistoryError(err.response?.data?.message || 'Trade history is unavailable.');
         } finally {
             setHistoryLoading(false);
         }
@@ -46,6 +48,7 @@ export const TradeProvider = ({ children }) => {
         <TradeContext.Provider value={{
             tradeHistory,
             historyLoading,
+            historyError,
             executeTrade,
             fetchHistory
         }}>

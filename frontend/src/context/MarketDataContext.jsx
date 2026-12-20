@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { useAuth } from './AuthContext';
 import API_BASE_URL from '../config';
@@ -9,78 +9,62 @@ export const useMarketData = () => useContext(MarketDataContext);
 
 export const MarketDataProvider = ({ children }) => {
     const { user } = useAuth();
+    const userId = user?.id;
     const [prices, setPrices] = useState({});
-    const [subscriptions, setSubscriptions] = useState({}); // { symbol: Set([source1, source2]) }
-    const intervalRef = useRef(null);
-
-    const fetchBatchPrices = useCallback(async () => {
-        const symbols = Object.keys(subscriptions).filter(s => subscriptions[s].size > 0);
-        if (symbols.length === 0 || !user) return;
-
-        try {
-            const res = await axios.post(`${API_BASE_URL}/stocks/quotes`, { symbols });
-
-            setPrices(prevPrices => {
-                const newPrices = { ...prevPrices };
-                Object.keys(res.data).forEach(symbol => {
-                    const newData = res.data[symbol];
-                    const oldPrice = prevPrices[symbol]?.c;
-
-                    newPrices[symbol] = {
-                        ...newData,
-                        prevFetch: oldPrice,
-                        priceDirection: oldPrice ? (newData.c > oldPrice ? 'up' : newData.c < oldPrice ? 'down' : 'same') : 'same'
-                    };
-                });
-                return newPrices;
-            });
-        } catch (err) {
-            console.error('Market data fetch error:', err);
-        }
-    }, [subscriptions, user]);
+    const [subscriptions, setSubscriptions] = useState({});
 
     const subscribe = useCallback((symbol, source) => {
         if (!symbol) return;
-        setSubscriptions(prev => {
-            const next = { ...prev };
-            if (!next[symbol]) next[symbol] = new Set();
-            next[symbol].add(source);
-            return next;
+        setSubscriptions(previous => {
+            if (previous[symbol]?.has(source)) return previous;
+            return { ...previous, [symbol]: new Set([...(previous[symbol] ?? []), source]) };
         });
     }, []);
 
     const unsubscribe = useCallback((symbol, source) => {
         if (!symbol) return;
-        setSubscriptions(prev => {
-            const next = { ...prev };
-            if (next[symbol]) {
-                next[symbol].delete(source);
-                if (next[symbol].size === 0) {
-                    delete next[symbol];
-                }
-            }
+        setSubscriptions(previous => {
+            if (!previous[symbol]?.has(source)) return previous;
+            const next = { ...previous };
+            const sources = new Set(next[symbol]);
+            sources.delete(source);
+            if (sources.size) next[symbol] = sources;
+            else delete next[symbol];
             return next;
         });
     }, []);
 
-    // Polling logic
     useEffect(() => {
-        if (user) {
-            fetchBatchPrices();
-            intervalRef.current = setInterval(fetchBatchPrices, 5000);
+        const symbols = Object.keys(subscriptions);
+        if (!userId || !symbols.length) return undefined;
+        const controller = new AbortController();
+        let timer;
+        async function poll() {
+            const records = {};
+            try {
+                for (let index = 0; index < symbols.length; index += 50) {
+                    const batch = symbols.slice(index, index + 50);
+                    const response = await axios.post(`${API_BASE_URL}/stocks/quotes`, { symbols: batch }, {
+                        signal: controller.signal, timeout: 23_000
+                    });
+                    Object.assign(records, response.data);
+                }
+            } catch {
+                // Missing batch rows are explicitly unavailable below.
+            }
+            if (controller.signal.aborted) return;
+            setPrices(previous => Object.fromEntries(symbols.map(symbol => {
+                const data = records[symbol];
+                const old = previous[symbol]?.c;
+                if (!Number.isFinite(data?.c)) return [symbol, { ...data, dataStatus: 'UNAVAILABLE' }];
+                return [symbol, { ...data, priceDirection: !Number.isFinite(old) || old === data.c
+                    ? 'same' : data.c > old ? 'up' : 'down' }];
+            })));
+            timer = setTimeout(poll, 5000);
         }
-        return () => {
-            if (intervalRef.current) clearInterval(intervalRef.current);
-        };
-    }, [user, fetchBatchPrices]);
+        poll();
+        return () => { controller.abort(); clearTimeout(timer); };
+    }, [subscriptions, userId]);
 
-    return (
-        <MarketDataContext.Provider value={{
-            prices,
-            subscribe,
-            unsubscribe
-        }}>
-            {children}
-        </MarketDataContext.Provider>
-    );
+    return <MarketDataContext.Provider value={{ prices, subscribe, unsubscribe }}>{children}</MarketDataContext.Provider>;
 };

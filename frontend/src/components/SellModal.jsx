@@ -15,7 +15,7 @@ const SellModal = ({ stock, onClose, onSell }) => {
     const isProfitable = parseFloat(estimatedPnl) >= 0;
 
     const handleSell = async () => {
-        if (quantity <= 0 || quantity > maxQty) {
+        if (!Number.isSafeInteger(Number(quantity)) || Number(quantity) <= 0 || Number(quantity) > maxQty) {
             setError('Invalid quantity');
             return;
         }
@@ -66,7 +66,7 @@ const SellModal = ({ stock, onClose, onSell }) => {
                         </div>
                         <div className="bg-background/50 p-3 rounded-xl">
                             <p className="text-xs text-foreground/50">Current Price</p>
-                            <p className="font-bold text-primary">₹{stock.currentPrice.toFixed(2)}</p>
+                            <p className="font-bold text-primary">{stock.hasMarketQuote ? "₹" + stock.currentPrice.toFixed(2) : "Unavailable"}</p>
                         </div>
                     </div>
 
@@ -84,8 +84,9 @@ const SellModal = ({ stock, onClose, onSell }) => {
                                 type="number"
                                 min="1"
                                 max={maxQty}
+                                step="1"
                                 value={quantity}
-                                onChange={(e) => setQuantity(Math.min(maxQty, Math.max(1, parseInt(e.target.value) || 1)))}
+                                onChange={e => setQuantity(e.target.value)}
                                 className="flex-1 p-3 bg-background border border-border rounded-xl text-center font-bold text-lg outline-none focus:ring-2 focus:ring-primary"
                             />
                             <button
